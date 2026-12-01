@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **AI Chat.** The right panel has an **AI Chat** tab: describe the edit in words and a connected agent (Pi, Claude Code, any MCP client watching the queue) performs it — the timeline reloads live. Queue in `analysis/ai-queue.json` (`ai-queue.js`, `GET/POST /api/ai-chat*`, SSE `ai-chat`, MCP `fablecut_ai_queue` in `manifest.json`); quick actions (silence cut, subtitles, vertical 9:16, split, export) run locally with no agent.
+- **Interface language.** EN / RU switch in the top bar and Settings (`i18n.js`, zero-dependency, English fallback): top bar, settings and the media bin translated so far.
+- **Docker.** `Dockerfile` (node:22-slim + ffmpeg) and `docker-compose.yml` on the same port 7777, project data in a named volume, with a healthcheck.
+
 ## [1.22.0] - 2026-11-30
 
 ### Added

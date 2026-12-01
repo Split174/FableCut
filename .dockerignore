@@ -1,0 +1,16 @@
+node_modules
+npm-debug.log
+.git
+.gitignore
+.github
+docs
+test
+exports/
+media/
+analysis/
+projects/
+project.json
+.mcpbignore
+Dockerfile
+docker-compose.yml
+.dockerignore

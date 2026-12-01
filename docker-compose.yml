@@ -1,0 +1,29 @@
+services:
+  fablecut:
+    build: .
+    image: fablecut:latest
+    container_name: fablecut
+    ports:
+      - "${PORT:-7777}:7777"
+    environment:
+      - HOST=0.0.0.0
+      - PORT=7777
+      # Data (project.json, media, exports, analysis, library) lives here
+      # so a rebuild never takes the timeline or footage with it.
+      - FABLECUT_DATA_DIR=/data
+      # Localhost-only by default. To reach the editor from other machines
+      # on your LAN, set HOST=0.0.0.0 (already the image default) and add
+      # your LAN address, e.g.:
+      # - FABLECUT_ALLOWED_HOSTS=192.168.1.20,mybox.local
+    volumes:
+      - fablecut-data:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:7777/api/project',r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+
+volumes:
+  fablecut-data:

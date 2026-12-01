@@ -511,6 +511,20 @@ const TOOLS = [
     },
   },
   {
+    name: "fablecut_ai_queue",
+    description: "The AI Chat side tab's request queue: what the user asked an agent to do. list (default) shows pending requests with their timeline context; claim {id, by?} takes one so no other agent does it twice (409 when already taken); answer {id, result?|error?} posts the reply the side tab shows (edit the timeline first with fablecut_patch_project, then answer with what changed). The open editor polls the same queue, so the user watches the request move from waiting to done.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        action: { type: "string", enum: ["list", "claim", "answer"], description: "list (default), claim one request, or answer it" },
+        id: { type: "string", description: "claim/answer: the request id from list" },
+        by: { type: "string", description: "claim: who takes it (agent name, default 'agent')" },
+        result: { type: "string", description: "answer: what was done — shown in the side tab" },
+        error: { type: "string", description: "answer: why it failed — shown in the side tab instead of result" },
+      },
+    },
+  },
+  {
     name: "fablecut_proxy",
     description: "Proxies: light H.264 copies (540p by default, 720p or 1080p; never larger than the source) of heavy footage — 4K, HEVC, ProRes, long phone clips — that the editor plays while the user edits, so playback and scrubbing stay smooth. Export, fablecut_frame, fablecut_scopes and every measurement always read the original, so a proxy never changes the result. Without create or delete it reports each video's proxy (ready, being made with its progress, failed, none). create:true makes them (one at a time, in the background on the server) and waits until they are done unless wait:false; delete:true removes them. mediaIds defaults to every video in the project. The user turns proxy playback on or off with the monitor's Proxy button. Needs ffmpeg on PATH.",
     inputSchema: {
@@ -1825,6 +1839,37 @@ async function scopesTool(args) {
   return describeScopes(job);
 }
 
+/* ── AI agent queue (fablecut_ai_queue): the side tab's requests, answered by agents ── */
+async function aiQueueTool(args) {
+  if (!(await ensureUIServer())) throw new Error("the editor server is not running and could not be started on port " + PORT);
+  const action = args.action || "list";
+  if (action === "list") {
+    const r = await apiJSON("GET", "/api/ai-chat");
+    if (r.status !== 200) throw new Error(r.body?.error || "queue unavailable");
+    const items = r.body.items || [];
+    const pend = items.filter((x) => x.status === "queued" || x.status === "claimed");
+    if (!pend.length) return "The AI chat queue is empty — nothing waiting for an agent.";
+    return [pend.length + " request(s) waiting:", ...pend.map((x) =>
+      `- ${x.id} [${x.status}${x.claimedBy ? " by " + x.claimedBy : ""}]: ${x.message}` +
+      (x.context ? `\n  context: ${x.context.project || ""} ${x.context.canvas || ""} @${x.context.playhead ?? ""}s · ${(x.context.clips || []).length} clip(s)\n  ` +
+        (x.context.clips || []).slice(0, 30).join("\n  ") : ""))].join("\n");
+  }
+  if (!args.id) throw new Error("fablecut_ai_queue " + action + " needs id (from list)");
+  if (action === "claim") {
+    const r = await apiJSON("POST", "/api/ai-chat/claim", { id: args.id, by: args.by });
+    if (r.status !== 200) throw new Error(r.body?.error || ("claim failed (HTTP " + r.status + ")"));
+    const it = r.body.item;
+    return `Claimed ${it.id}: "${it.message}" — edit the timeline (fablecut_patch_project), then answer {id, result}.`;
+  }
+  if (action === "answer") {
+    const r = await apiJSON("POST", "/api/ai-chat/answer", { id: args.id, result: args.result, error: args.error });
+    if (r.status !== 200) throw new Error(r.body?.error || ("answer failed (HTTP " + r.status + ")"));
+    const it = r.body.item;
+    return it.status === "done" ? `Answered ${it.id} — the side tab shows: ${it.result}` : `Marked ${it.id} failed: ${it.error}`;
+  }
+  throw new Error(`unknown action "${action}" (list | claim | answer)`);
+}
+
 /* ── Tracking (fablecut_track): runs in the editor, which saves the result ── */
 async function trackTool(args) {
   if (typeof args.clip !== "string") throw new Error("fablecut_track needs clip");
@@ -1891,6 +1936,8 @@ async function callTool(name, args, attempt = 0) {
       return workflowsTool(args);
     case "fablecut_music":
       return musicTool(args);
+    case "fablecut_ai_queue":
+      return aiQueueTool(args);
     case "fablecut_status": {
       const up = await ensureUIServer();
       const proj = readProject();

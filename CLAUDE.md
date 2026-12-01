@@ -83,6 +83,11 @@ Every Claude Code session then has these tools:
 - `fablecut_workflows` — saved workflows: recipes of steps (and the tool calls that did
   them) the user wants repeated on other projects. Save one, list them, show one and follow
   it. See "Workflows" below.
+- `fablecut_ai_queue` — the **AI Chat** side tab’s request queue: what the user asked an
+  agent to do. `list` shows pending requests with their timeline context; `claim {id}`
+  takes one; `answer {id, result|error}` posts the reply the side tab shows. Edit the
+  timeline with `fablecut_patch_project` first, then answer with what changed. See
+  "AI chat" below.
 
 ### Token-efficient editing (important for agents)
 
@@ -189,9 +194,18 @@ so a test that triggers it would leave a `server.js` running after it finishes.
 node server.js        # → http://localhost:7777   (from npm: npx -y fablecut)
 ```
 
+Or with Docker (ffmpeg included, same port, data in a named volume):
+
+```
+docker compose up     # → http://localhost:7777 (./Dockerfile, ./docker-compose.yml)
+```
+
 Files: `index.html` + `style.css` + `app.js` (editor UI), `server.js` (API + hosting),
 `project.json` (the timeline — THE file to edit), `media/` (project footage),
 `library/` (default asset library, see below).
+Interface strings live in `i18n.js`
+(English + Russian so far); the AI chat queue in `analysis/ai-queue.json` (`ai-queue.js`,
+endpoints `GET/POST /api/ai-chat*`, SSE event `ai-chat`).
 
 ## How Claude Code edits a video
 
@@ -2521,6 +2535,32 @@ obvious cuts were missed, raise it if motion is being misread as cuts.
   (a ticket), `GET /api/export/job/ticket?id=`, `POST /api/export/job/claim?id=`
   (first tab wins, else 409), `POST /api/export/job/report?id=`
   `{progress} | {status:"done", src} | {status:"failed", error}` → `{cancel}`.
+- AI agent queue (see "AI chat"): `GET /api/ai-chat` → `{items}` ·
+  `POST /api/ai-chat {message, context?}` → `{item, items}` · `POST /api/ai-chat/claim {id, by?}`
+  → `{item, items}` (409 when already taken) · `POST /api/ai-chat/answer {id, result?|error?}`
+  → `{item, items}` · `POST /api/ai-chat/cancel {id}` → `{items}`. Every change is also
+  pushed as SSE event `ai-chat` (`{action, id}`). Queue file: `analysis/ai-queue.json`.
+
+## AI chat
+
+The right panel has an **AI Chat** tab. The user describes the edit in words
+(«cut the silences, add subtitles, make a 9:16 version»); the request — message plus a
+compact timeline context (project, canvas, playhead, one line per clip) — is stored in
+the agent queue (`analysis/ai-queue.json`, via `POST /api/ai-chat`) and waits there until
+an agent picks it up. The tab polls `GET /api/ai-chat` (and listens for SSE `ai-chat`)
+and renders each request as waiting → claimed → done | failed.
+
+**Agents** drive it with `fablecut_ai_queue`: `list` shows pending requests with their
+context; `claim {id, by?}` takes one (409 when another agent got there first — pick
+another); edit the timeline with `fablecut_patch_project` (or any other tool), then
+`answer {id, result}` with what changed — or `{id, error}` when it failed. The user
+watches the request move in the side tab. Cancelled-by-user requests disappear from
+`list`. Any MCP client watching the queue works: Pi, Claude Code, a plugin.
+
+No agent around? The tab also has **quick actions** that run locally, without any
+queue: cut silences (on the selection, via the Silence section), subtitles from the
+transcript, a vertical 9:16 copy of the sequence (reframed to follow the subject),
+split at the playhead, and Export. They call the editor’s own functions directly.
 
 ## Recipes
 

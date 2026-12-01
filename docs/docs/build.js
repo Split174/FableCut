@@ -159,6 +159,11 @@ const PAGES = [
     parts: [["Look at the footage", "*"]],
   },
   {
+    slug: "ai-chat", nav: "AI chat", title: "AI chat", group: "Guides",
+    lede: "Describe the edit in words in the side tab; a connected agent picks the request up from the queue and edits the timeline.",
+    parts: [["AI chat", "*"]],
+  },
+  {
     slug: "rest-api", nav: "REST API", title: "REST API", group: "Reference",
     lede: "The HTTP endpoints behind the editor, for scripts and tools that don't speak MCP.",
     parts: [["REST API", "*"]],

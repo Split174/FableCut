@@ -49,6 +49,7 @@ const MediaLib = require("./media-lib");
 const { createProxies } = require("./proxy");
 const { createMediaFiles, canonicalSrc } = require("./media-files");
 const { createTranscripts } = require("./transcripts");
+const { createAiQueue } = require("./ai-queue");
 const Delivery = require("./delivery");
 const { createProjects } = require("./projects");
 const { createHistory } = require("./history");
@@ -129,6 +130,8 @@ function broadcast(event = "change", data = event) {
 const proxies = createProxies({ dir: PROXIES_DIR, resolveSrc, probe: probeFile, broadcast: (ev, data) => broadcast(ev, data) });
 /* Word transcripts, one per version of a file (fablecut_transcribe, the Transcript tab). */
 const transcripts = createTranscripts({ dir: path.join(ANALYSIS_DIR, "transcripts"), resolveSrc });
+/* The AI chat queue: the side tab's requests wait here for an agent (fablecut_ai_queue). */
+const aiQueue = createAiQueue({ file: path.join(ANALYSIS_DIR, "ai-queue.json") });
 const mediaFiles = createMediaFiles({ mediaDir: MEDIA_DIR });
 /* A /media/… src → its absolute path (whether or not the file is there now). */
 function srcFile(src) {
@@ -1083,6 +1086,33 @@ const server = http.createServer(async (req, res) => {
       sendJSON(res, 200, exportJobs.request({ kind: "transcribe", where: opts.where, transcribe: spec }));
     } catch (e) {
       sendJSON(res, e.code === 409 || e.code === 400 ? e.code : 500, { error: String(e.message || e) });
+    }
+    return;
+  }
+  /* API: AI agent queue (the AI Chat side tab + fablecut_ai_queue).
+       GET  /api/ai-chat → {items:[…]} — the whole queue, newest last
+       POST /api/ai-chat {message, context?} → {items} — ask for an edit
+       POST /api/ai-chat/claim {id, by?} → {item, items} — an agent takes one
+       POST /api/ai-chat/answer {id, result?|error?} → {item, items} — it replies
+       POST /api/ai-chat/cancel {id} → {items} — drop a queued request
+     Every change is also pushed as SSE event "ai-chat". */
+  if (p === "/api/ai-chat" && req.method === "GET") {
+    sendJSON(res, 200, { items: aiQueue.list() });
+    return;
+  }
+  if ((p === "/api/ai-chat" || p === "/api/ai-chat/claim" ||
+    p === "/api/ai-chat/answer" || p === "/api/ai-chat/cancel") && req.method === "POST") {
+    try {
+      const body = JSON.parse((await readBody(req)).toString("utf8") || "{}");
+      let out;
+      if (p === "/api/ai-chat") out = aiQueue.push(body.message, body.context);
+      else if (p === "/api/ai-chat/claim") out = aiQueue.claim(body.id, body.by);
+      else if (p === "/api/ai-chat/answer") out = aiQueue.answer(body.id, body);
+      else out = aiQueue.cancel(body.id);
+      broadcast("ai-chat", JSON.stringify({ action: p.split("/").pop() || "push", id: body.id || (out.item && out.item.id) || null }));
+      sendJSON(res, 200, out);
+    } catch (e) {
+      sendJSON(res, e.code === 404 ? 404 : e.code === 409 ? 409 : 400, { error: String(e.message || e) });
     }
     return;
   }

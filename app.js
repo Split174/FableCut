@@ -825,7 +825,12 @@ const els = {
   btnInsert: $("btnInsert"), btnReplace: $("btnReplace"),
   vuMeter: $("vuMeter"),
   sideTabs: $("sideTabs"),
-  mixer: $("mixer"), colorPage: $("colorPage"), transcriptPage: $("transcriptPage"),
+  mixer: $("mixer"), colorPage: $("colorPage"), transcriptPage: $("transcriptPage"), aiPage: $("aiPage"),
+  aiMsgs: $("aiMsgs"), aiQueue: $("aiQueue"), aiQueueCount: $("aiQueueCount"),
+  aiInput: $("aiInput"), aiSend: $("aiSend"),
+  aiQuickSilence: $("aiQuickSilence"), aiQuickCaptions: $("aiQuickCaptions"),
+  aiQuickVertical: $("aiQuickVertical"), aiQuickSplit: $("aiQuickSplit"), aiQuickExport: $("aiQuickExport"),
+  langSel: $("langSel"), setLang: $("setLang"),
   exportSetup: $("exportSetup"), engineFast: $("engineFast"), engineRealtime: $("engineRealtime"),
   exportProfileRow: $("exportProfileRow"),
   exportProfileSel: $("exportProfileSel"), exportProfileNote: $("exportProfileNote"),
@@ -1749,6 +1754,9 @@ function listenSSE() {
       if (els.exportSetup && !els.exportSetup.classList.contains("hidden"))
         populateExportProfileSelect();
     });
+  });
+  es.addEventListener("ai-chat", () => {
+    try { if (typeof aiChatCtl !== "undefined" && aiChatCtl) aiChatCtl.refresh(); } catch { }
   });
   // Legacy default "message" events (old servers that emit bare `data:`)
   es.onmessage = () => { noteActivity(); syncFromServer(); };
@@ -10023,6 +10031,102 @@ function fmtDb(db) {
    meter — plus the master fader. Faders live on project.tracks[].gain/pan and
    project.master.gain; meters read the same ballistics as the monitor VU. ── */
 const SIDE_TAB_KEY = "fablecut-side-tab";
+
+/* ── Interface language (i18n.js): EN + RU so far, top bar / settings / bin. ── */
+const LANG_KEY = "fablecut-lang";
+function t(key) {
+  try { return (typeof FableCutI18n !== "undefined" ? FableCutI18n.t(key) : null) ?? key; }
+  catch { return key; }
+}
+function currentLang() {
+  try { return FableCutI18n.currentLang(); } catch { return "en"; }
+}
+/** Apply the language to every static [data-i18n*] node + dynamic paints. */
+function applyLanguage(code) {
+  let lang = "en";
+  try {
+    lang = FableCutI18n.setLang(code || FableCutI18n.currentLang());
+    localStorage.setItem(LANG_KEY, lang);
+  } catch { }
+  const T = (k) => { try { return FableCutI18n.t(k); } catch { return k; } };
+  for (const el of document.querySelectorAll("[data-i18n]")) {
+    const v = T(el.dataset.i18n);
+    if (v && v !== el.dataset.i18n) el.innerHTML = v;
+  }
+  for (const el of document.querySelectorAll("[data-i18n-title]")) {
+    const v = T(el.dataset.i18nTitle);
+    if (v && v !== el.dataset.i18nTitle) el.title = v;
+  }
+  for (const el of document.querySelectorAll("[data-i18n-ph]")) {
+    const v = T(el.dataset.i18nPh);
+    if (v && v !== el.dataset.i18nPh) el.placeholder = v;
+  }
+  for (const el of document.querySelectorAll("[data-i18n-aria]")) {
+    const v = T(el.dataset.i18nAria);
+    if (v && v !== el.dataset.i18nAria) el.setAttribute("aria-label", v);
+  }
+  try { document.title = T("app.title"); } catch { }
+  if (els.langSel) els.langSel.value = lang;
+  if (els.setLang) els.setLang.value = lang;
+  // dynamic paints that cache no strings: re-render the visible one
+  try {
+    if (typeof renderBin === "function") renderBin();
+    if (typeof renderInspector === "function" && !els.inspector.classList.contains("hidden")) renderInspector();
+  } catch { }
+  return lang;
+}
+/* ── AI chat (side tab): the agent queue + quick local actions (ai-chat.js). ── */
+let aiChatCtl = null;
+/** Compact timeline context sent with every agent request (like compact get_project). */
+function aiChatContext() {
+  try {
+    const lines = (project.clips || []).map((c) =>
+      `${c.id} ${c.track} ${c.start.toFixed(2)}s+${c.duration.toFixed(2)}s ${c.kind}` +
+      (c.mediaId ? ` media:${c.mediaId}` : "") + (c.name ? ` "${c.name}"` : ""));
+    return {
+      lang: currentLang(),
+      project: project.name, canvas: `${project.width}x${project.height}@${project.fps}`,
+      playhead: +state.time.toFixed(2),
+      clips: lines.slice(0, 200),
+    };
+  } catch { return null; }
+}
+async function aiQuickAction(name) {
+  try {
+    if (name === "silence") {
+      const sel = selectedClips();
+      if (!sel.length) { toast(t("ai.note.silence")); setSideTab("inspector"); return; }
+      setSideTab("inspector");
+      await findSilences(sel.length ? sel : [project.clips[0]].filter(Boolean));
+      toast(t("ai.note.silence"));
+    } else if (name === "captions") {
+      setSideTab("transcript");
+      toast(t("ai.note.captions"));
+    } else if (name === "vertical") {
+      setSideTab("ai");
+      toast(t("ai.note.vertical"));
+      newSequence({ name: (project.name || "Sequence") + " 9:16", from: "open", width: 720, height: 1280 });
+      reframeClips(null, { follow: true });
+    } else if (name === "split") { splitAtPlayhead(); toast(t("ai.note.split")); }
+    else if (name === "export") openExportSetup();
+  } catch (e) { toast(String(e.message || e)); }
+}
+function initAiChat() {
+  try {
+    if (typeof FableCutAiChat === "undefined" || !els.aiPage) return;
+    aiChatCtl = FableCutAiChat.create({ els, t, toast, context: aiChatContext, onQuick: aiQuickAction });
+    aiChatCtl.init();
+  } catch { aiChatCtl = null; }
+}
+function initLanguage() {
+  let saved = null;
+  try { saved = localStorage.getItem(LANG_KEY); } catch { }
+  let start = saved;
+  try { start = start || (FableCutI18n.detectLang && FableCutI18n.detectLang()) || "en"; } catch { }
+  applyLanguage(start);
+  if (els.langSel) els.langSel.addEventListener("change", (e) => applyLanguage(e.target.value));
+  if (els.setLang) els.setLang.addEventListener("change", (e) => { applyLanguage(e.target.value); openSettings(); });
+}
 const MIXER_MASTER = "master";
 const mixerState = { open: false, strips: {} };
 /* Console-style taper: unity sits at 3/4 of the throw, the bottom is −∞. */
@@ -10055,20 +10159,23 @@ function parseDbInput(s) {
   return Number.isFinite(v) ? clampFaderDb(v) : null;
 }
 function setSideTab(tab) {
-  const mixer = tab === "mixer", color = tab === "color", transcript = tab === "transcript";
+  const mixer = tab === "mixer", color = tab === "color", transcript = tab === "transcript", ai = tab === "ai";
   mixerState.open = mixer;
   colorState.open = color;
   trState.open = transcript;
   for (const b of els.sideTabs.querySelectorAll("[data-side]"))
     b.classList.toggle("on", b.dataset.side === tab);
-  els.inspector.classList.toggle("hidden", mixer || color || transcript);
+  els.inspector.classList.toggle("hidden", mixer || color || transcript || ai);
   els.mixer.classList.toggle("hidden", !mixer);
   els.colorPage.classList.toggle("hidden", !color);
   els.transcriptPage.classList.toggle("hidden", !transcript);
+  if (els.aiPage) els.aiPage.classList.toggle("hidden", !ai);
   try { localStorage.setItem(SIDE_TAB_KEY, tab); } catch { }
+  if (typeof aiChatCtl !== "undefined" && aiChatCtl) { if (ai) aiChatCtl.start(); else aiChatCtl.stop(); }
   if (mixer) renderMixer();
   else if (color) renderColorPage(true);
   else if (transcript) renderTranscript(true);
+  else if (ai) { /* the ai-chat module paints itself */ }
   else renderInspector();
 }
 /** Write a track's fader / pan, push it into the live graph, persist. */
@@ -19572,6 +19679,8 @@ function openSettings() {
   if (cb) cb.checked = !!getSetting("linkSelect");
   const ask = $("setExportAsk");
   if (ask) ask.checked = getSetting("exportAsk") !== false;
+  const lang = $("setLang");
+  if (lang) lang.value = currentLang();
   const overlay = $("settingsOverlay");
   overlay.classList.remove("hidden");
   overlay.addEventListener("keydown", onSettingsTabTrap);
@@ -19590,6 +19699,7 @@ $("settingsOverlay").addEventListener("click", (e) => {
   if (e.target === $("settingsOverlay")) closeSettings();
 });
 $("setExportAsk")?.addEventListener("change", (e) => setSetting("exportAsk", !!e.target.checked));
+$("setLang")?.addEventListener("change", (e) => applyLanguage(e.target.value));
 $("setLinkSelect").addEventListener("change", (e) => {
   setSetting("linkSelect", !!e.target.checked);
   if (!getSetting("linkSelect")) {
@@ -21559,9 +21669,11 @@ syncMonitorModeUI();
 buildMeterDOM();
 for (const b of els.sideTabs.querySelectorAll("[data-side]"))
   b.addEventListener("click", () => setSideTab(b.dataset.side));
+initLanguage();
+initAiChat();
 try {
   const side = localStorage.getItem(SIDE_TAB_KEY);
-  if (side === "mixer" || side === "color" || side === "transcript") setSideTab(side);
+  if (side === "mixer" || side === "color" || side === "transcript" || side === "ai") setSideTab(side);
   if (localStorage.getItem(WS_KEY) === "color") setWorkspace("color");
 } catch { }
 connectServer().then(() => { loadLibraryFonts(); runExportJobFromUrl(); });

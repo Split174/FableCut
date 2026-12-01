@@ -99,6 +99,9 @@ about 150 ms. A human and an agent can work the same timeline at once.
   result labelled with its licence (free to use, credit, non-commercial, share
   alike, no edits); an imported track keeps its licence, and the export lists
   the credits for the video's description. Agents use `fablecut_music`.
+- AI Chat: the side tab where the edit is described in words and a connected agent (any MCP client watching the queue) performs it; quick actions run locally. Agents use `fablecut_ai_queue`.
+- Interface language: EN / RU (`i18n.js`).
+- Docker: `Dockerfile` + `docker-compose.yml`, same port 7777.
 - Workflows: save a routine you want repeated (a podcast clean-up, the weekly
   reel) as steps plus the tool calls that did them; an agent lists them and
   follows one on the next project. Agents use `fablecut_workflows`.
