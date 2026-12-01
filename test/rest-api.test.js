@@ -381,6 +381,25 @@ test("requests from a foreign Host or Origin are refused (DNS-rebinding guard)",
   }
 });
 
+test("the server's own LAN IP is allowed (editor on one box, browser on another)", async (t) => {
+  const dir = makeDataDir(t);
+  const { port } = await startServer(t, dir, NO_WATCH);
+  let lan = null;
+  for (const list of Object.values(os.networkInterfaces()))
+    for (const nic of list || [])
+      if (nic && nic.family === "IPv4" && !nic.internal && nic.address) lan = nic.address;
+  if (!lan) { t.skip("no LAN interface in this sandbox"); return; }
+  const ok = await rawGet(port, "/api/project", { Host: `${lan}:${port}` });
+  assert.equal(ok.status, 200, `own LAN IP ${lan} must be allowed`);
+  // A neighbouring LAN address that is NOT this machine's stays forbidden.
+  const other = lan.split(".").slice(0, 3).join(".") + (lan.endsWith(".1") ? ".2" : ".1");
+  if (other !== lan) {
+    const bad = await rawGet(port, "/api/project", { Host: `${other}:${port}` });
+    assert.equal(bad.status, 403);
+    assert.match(bad.body, /FABLECUT_ALLOWED_HOSTS/);
+  }
+});
+
 test("traversal out of the served roots and dot-directories are refused", async (t) => {
   const dir = makeDataDir(t);
   const { port } = await startServer(t, dir, NO_WATCH);

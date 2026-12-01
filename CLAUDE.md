@@ -200,6 +200,11 @@ Or with Docker (ffmpeg included, same port, data in a named volume):
 docker compose up     # → http://localhost:7777 (./Dockerfile, ./docker-compose.yml)
 ```
 
+LAN: run with `HOST=0.0.0.0` and open `http://<that-box-ip>:7777/` from the
+other machine — the server allows its own LAN addresses without extra config
+(anything else goes in `FABLECUT_ALLOWED_HOSTS`). In Docker also set
+`FABLECUT_ALLOWED_HOSTS=<host-ip>`: the container sees its own IP, not the host’s.
+
 Files: `index.html` + `style.css` + `app.js` (editor UI), `server.js` (API + hosting),
 `project.json` (the timeline — THE file to edit), `media/` (project footage),
 `library/` (default asset library, see below).

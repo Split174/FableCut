@@ -11,10 +11,11 @@ services:
       # Data (project.json, media, exports, analysis, library) lives here
       # so a rebuild never takes the timeline or footage with it.
       - FABLECUT_DATA_DIR=/data
-      # Localhost-only by default. To reach the editor from other machines
-      # on your LAN, set HOST=0.0.0.0 (already the image default) and add
-      # your LAN address, e.g.:
-      # - FABLECUT_ALLOWED_HOSTS=192.168.1.20,mybox.local
+      # LAN access (editor on one box, browser on another): HOST is already
+      # 0.0.0.0 here — also name the address the browser uses, because the
+      # container sees its own IP, not the host's. Example for a mini-PC at
+      # 192.168.100.3 opened from a laptop as http://192.168.100.3:7777/ :
+      # - FABLECUT_ALLOWED_HOSTS=192.168.100.3
       # Built-in AI chat executor (OpenAI-compatible). Leave unset and the
       # queue works for external MCP agents only. Never commit a key here —
       # pass it from the shell or an untracked .env file:

@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **LAN access.** The server allows requests addressed to its own LAN IPs, so an editor on one box (e.g. a mini-PC at `192.168.100.3` with `HOST=0.0.0.0`) opens from another box’s browser without extra config; foreign hosts stay 403, now with an error that names the offending Host/Origin and the fix.
+
 ### Added
 - **AI Chat.** The right panel has an **AI Chat** tab: describe the edit in words and a connected agent (Pi, Claude Code, any MCP client watching the queue) performs it — the timeline reloads live. Queue in `analysis/ai-queue.json` (`ai-queue.js`, `GET/POST /api/ai-chat*`, SSE `ai-chat`, MCP `fablecut_ai_queue` in `manifest.json`), executed at once by the built-in runner (`ai-runner.js`) with an OpenAI-compatible model (`OPENAI_BASE_URL` / `OPENAI_API_KEY`, default `deepseek/deepseek-v4.1-flash`); without a key external MCP agents work the queue; quick actions (silence cut, subtitles, vertical 9:16, split, export) run locally with no agent.
 - **Interface language.** EN / RU switch in the top bar and Settings (`i18n.js`, zero-dependency, English fallback): top bar, settings and the media bin translated so far.

@@ -61,19 +61,33 @@ const ROOT = APP_DIR;
 const PORT = process.env.PORT || 7777;
 const HOST = process.env.HOST || "127.0.0.1";
 
-/* Requests must come from the local machine (or an explicitly allowed host).
-   The Host check stops DNS rebinding; the Origin check stops malicious web
-   pages firing blind cross-origin writes at the API. Opt into LAN use with
-   HOST=0.0.0.0 and FABLECUT_ALLOWED_HOSTS=192.168.1.20,mybox.local */
+/* Requests must come from the local machine, the LAN, or an explicitly allowed host.
+   The Host check stops DNS rebinding (a public site resolving to this box must not
+   reach the API); the Origin check stops malicious web pages firing blind
+   cross-origin writes at the API. Loopback and the machine's own LAN addresses are
+   always fine; anything else goes in FABLECUT_ALLOWED_HOSTS (hostnames or IPs).
+   Serve the LAN with HOST=0.0.0.0 — e.g. an editor on a mini-PC opened from a laptop. */
 const ALLOWED_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "::1", HOST.toLowerCase()]);
 for (const h of (process.env.FABLECUT_ALLOWED_HOSTS || "").split(","))
   if (h.trim()) ALLOWED_HOSTS.add(h.trim().toLowerCase());
+
+/** This machine's own LAN IPv4 addresses (a laptop opening the editor by IP). */
+function localLanIps() {
+  const out = new Set();
+  try {
+    for (const list of Object.values(os.networkInterfaces()))
+      for (const nic of list || [])
+        if (nic && nic.family === "IPv4" && !nic.internal && nic.address) out.add(nic.address);
+  } catch { }
+  return out;
+}
 
 function hostAllowed(value) {
   if (!value) return false;
   // strip a :port suffix, but not the colons inside a bare IPv6 address
   const host = value.replace(/^(\[[^\]]*\]|[^:]+)(:\d+)?$/, "$1").toLowerCase();
-  return ALLOWED_HOSTS.has(host);
+  if (ALLOWED_HOSTS.has(host)) return true;
+  return localLanIps().has(host);
 }
 function requestAllowed(req) {
   if (!hostAllowed(req.headers.host)) return false;
@@ -747,7 +761,7 @@ function serveFile(req, res, filePath) {
 /* ── Server ── */
 const server = http.createServer(async (req, res) => {
   if (!requestAllowed(req)) {
-    sendJSON(res, 403, { error: "forbidden: request must come from this machine (bad Host or Origin header)" });
+    sendJSON(res, 403, { error: "forbidden: bad Host or Origin header (" + JSON.stringify({ host: req.headers.host || null, origin: req.headers.origin || null }) + "). Open the editor via localhost, the server's own LAN IP, or add the name to FABLECUT_ALLOWED_HOSTS" });
     return;
   }
   const url = new URL(req.url, "http://localhost");
