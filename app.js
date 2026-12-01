@@ -826,7 +826,7 @@ const els = {
   vuMeter: $("vuMeter"),
   sideTabs: $("sideTabs"),
   mixer: $("mixer"), colorPage: $("colorPage"), transcriptPage: $("transcriptPage"), aiPage: $("aiPage"),
-  aiMsgs: $("aiMsgs"), aiQueue: $("aiQueue"), aiQueueCount: $("aiQueueCount"),
+  aiMsgs: $("aiMsgs"), aiQueue: $("aiQueue"), aiQueueCount: $("aiQueueCount"), aiRunner: $("aiRunner"),
   aiInput: $("aiInput"), aiSend: $("aiSend"),
   aiQuickSilence: $("aiQuickSilence"), aiQuickCaptions: $("aiQuickCaptions"),
   aiQuickVertical: $("aiQuickVertical"), aiQuickSplit: $("aiQuickSplit"), aiQuickExport: $("aiQuickExport"),

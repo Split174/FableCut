@@ -2546,11 +2546,20 @@ obvious cuts were missed, raise it if motion is being misread as cuts.
 The right panel has an **AI Chat** tab. The user describes the edit in words
 («cut the silences, add subtitles, make a 9:16 version»); the request — message plus a
 compact timeline context (project, canvas, playhead, one line per clip) — is stored in
-the agent queue (`analysis/ai-queue.json`, via `POST /api/ai-chat`) and waits there until
-an agent picks it up. The tab polls `GET /api/ai-chat` (and listens for SSE `ai-chat`)
+the agent queue (`analysis/ai-queue.json`, via `POST /api/ai-chat`). With the built-in
+runner configured (`OPENAI_BASE_URL` + `OPENAI_API_KEY`, optional `FABLECUT_AI_MODEL`)
+the server executes it at once with an OpenAI-compatible model (default
+`deepseek/deepseek-v4.1-flash`); otherwise it waits until an external agent picks it up. The tab polls `GET /api/ai-chat` (and listens for SSE `ai-chat`)
 and renders each request as waiting → claimed → done | failed.
 
-**Agents** drive it with `fablecut_ai_queue`: `list` shows pending requests with their
+The built-in runner (`ai-runner.js`) asks the model for `{ops, reply}` JSON and
+applies the ops with the same `ProjectOps.applyPatch` the MCP server runs — one queue
+request is one revision, and the UI hot-reloads via SSE `change`. A model answer that
+is not valid ops JSON fails the request without touching the project. The side tab
+shows whether the runner is on; `GET /api/ai-chat` also returns `runner:{configured,
+model, running}`.
+
+**External agents** drive the same queue with `fablecut_ai_queue`: `list` shows pending requests with their
 context; `claim {id, by?}` takes one (409 when another agent got there first — pick
 another); edit the timeline with `fablecut_patch_project` (or any other tool), then
 `answer {id, result}` with what changed — or `{id, error}` when it failed. The user

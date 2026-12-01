@@ -217,7 +217,8 @@
       <div class="color-page hidden" id="colorPage"></div>
       <div class="tr-page hidden" id="transcriptPage"></div>
       <div class="ai-page hidden" id="aiPage">
-        <div class="ai-lede dim" data-i18n="ai.lede">Describe the edit in words. A connected agent (Pi, Claude Code, any MCP client watching the queue) picks the request up and edits the timeline — the UI reloads live.</div>
+        <div class="ai-lede dim" data-i18n="ai.lede">Describe the edit in words. The built-in AI (or a connected MCP agent) performs it and the UI reloads live.</div>
+        <div class="ai-runner dim" id="aiRunner"></div>
         <div class="ai-msgs" id="aiMsgs" aria-live="polite"></div>
         <div class="ai-queue-wrap">
           <div class="ai-queue-head"><span data-i18n="ai.queue.label">Agent queue</span> <span class="dim" id="aiQueueCount"></span></div>

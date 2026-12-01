@@ -15,6 +15,12 @@ services:
       # on your LAN, set HOST=0.0.0.0 (already the image default) and add
       # your LAN address, e.g.:
       # - FABLECUT_ALLOWED_HOSTS=192.168.1.20,mybox.local
+      # Built-in AI chat executor (OpenAI-compatible). Leave unset and the
+      # queue works for external MCP agents only. Never commit a key here —
+      # pass it from the shell or an untracked .env file:
+      # - OPENAI_BASE_URL=https://api.openai.com/v1
+      # - OPENAI_API_KEY=${OPENAI_API_KEY}
+      # - FABLECUT_AI_MODEL=${FABLECUT_AI_MODEL:-deepseek/deepseek-v4.1-flash}
     volumes:
       - fablecut-data:/data
     restart: unless-stopped

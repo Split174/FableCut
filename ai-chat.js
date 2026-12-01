@@ -49,6 +49,12 @@
     function render(state) {
       const msgs = els.aiMsgs, q = els.aiQueue;
       if (!msgs || !q) return;
+      if (els.aiRunner) {
+        const r = state.runner;
+        els.aiRunner.textContent = r && r.configured
+          ? `${t("ai.runner.on")}${r.model ? " · " + r.model : ""}${r.running ? " · …" : ""}`
+          : t("ai.runner.off");
+      }
       const items = Array.isArray(state.items) ? state.items : [];
       const sig = JSON.stringify(items.map((x) => [x.id, x.status, x.result || x.error || "", x.claimedBy || ""]));
       if (sig === lastSig) return;

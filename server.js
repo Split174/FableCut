@@ -50,6 +50,7 @@ const { createProxies } = require("./proxy");
 const { createMediaFiles, canonicalSrc } = require("./media-files");
 const { createTranscripts } = require("./transcripts");
 const { createAiQueue } = require("./ai-queue");
+const { createAiRunner } = require("./ai-runner");
 const Delivery = require("./delivery");
 const { createProjects } = require("./projects");
 const { createHistory } = require("./history");
@@ -132,6 +133,27 @@ const proxies = createProxies({ dir: PROXIES_DIR, resolveSrc, probe: probeFile, 
 const transcripts = createTranscripts({ dir: path.join(ANALYSIS_DIR, "transcripts"), resolveSrc });
 /* The AI chat queue: the side tab's requests wait here for an agent (fablecut_ai_queue). */
 const aiQueue = createAiQueue({ file: path.join(ANALYSIS_DIR, "ai-queue.json") });
+/* Built-in queue executor: an OpenAI-compatible model turns words into patch ops
+   (ai-runner.js). Idle without OPENAI_BASE_URL / OPENAI_API_KEY — then only
+   external MCP agents (fablecut_ai_queue) work the queue. */
+const aiRunner = createAiRunner({
+  aiQueue,
+  readProject: () => JSON.parse(fs.readFileSync(PROJECT_FILE, "utf8").replace(new RegExp("^\\uFEFF"), "")),
+  writeProject: (doc) => {
+    const tmp = PROJECT_FILE + ".ai.tmp";
+    fs.writeFileSync(tmp, JSON.stringify(doc, null, 2));
+    fs.renameSync(tmp, PROJECT_FILE);
+  },
+  ctx: {
+    savedItems: (kind) => readSaved(kind).map((x) =>
+      (kind === "presets" ? Templates.normalizePreset(x.data) : Templates.normalizeTemplate(x.data))).filter(Boolean),
+    audioChannels: () => null,
+    checkProfile: (id) => (loadEncodeProfiles().profiles[id] ? id : null),
+    deliveryPresets: [],
+    mediaInfo: (src) => { const f = resolveSrc(src); return f ? probeFile(f) : null; },
+  },
+  broadcast,
+});
 const mediaFiles = createMediaFiles({ mediaDir: MEDIA_DIR });
 /* A /media/… src → its absolute path (whether or not the file is there now). */
 function srcFile(src) {
@@ -1097,7 +1119,7 @@ const server = http.createServer(async (req, res) => {
        POST /api/ai-chat/cancel {id} → {items} — drop a queued request
      Every change is also pushed as SSE event "ai-chat". */
   if (p === "/api/ai-chat" && req.method === "GET") {
-    sendJSON(res, 200, { items: aiQueue.list() });
+    sendJSON(res, 200, { items: aiQueue.list(), runner: aiRunner.status() });
     return;
   }
   if ((p === "/api/ai-chat" || p === "/api/ai-chat/claim" ||
@@ -1110,7 +1132,9 @@ const server = http.createServer(async (req, res) => {
       else if (p === "/api/ai-chat/answer") out = aiQueue.answer(body.id, body);
       else out = aiQueue.cancel(body.id);
       broadcast("ai-chat", JSON.stringify({ action: p.split("/").pop() || "push", id: body.id || (out.item && out.item.id) || null }));
-      sendJSON(res, 200, out);
+      sendJSON(res, 200, { ...out, runner: aiRunner.status() });
+      // the built-in model executor picks the request up at once (no-op without a key)
+      if (p === "/api/ai-chat") aiRunner.tick().catch(() => { });
     } catch (e) {
       sendJSON(res, e.code === 404 ? 404 : e.code === 409 ? 409 : 400, { error: String(e.message || e) });
     }

@@ -95,7 +95,9 @@
     "inspector.empty": "Select a clip to edit its<br>transform, effects & audio.",
 
     "ai.title": "AI Chat",
-    "ai.lede": "Describe the edit in words. A connected agent (Pi, Claude Code, any MCP client watching the queue) picks the request up and edits the timeline — the UI reloads live.",
+    "ai.lede": "Describe the edit in words. The built-in AI (or a connected MCP agent) performs it and the UI reloads live.",
+    "ai.runner.on": "Built-in AI: on",
+    "ai.runner.off": "Built-in AI: off (set OPENAI_BASE_URL / OPENAI_API_KEY for the server) — external MCP agents can still take requests.",
     "ai.placeholder": "e.g. cut the silences, add subtitles, make a 9:16 version…",
     "ai.send": "Send",
     "ai.cancel": "Cancel",
@@ -202,7 +204,9 @@
     "inspector.empty": "Выберите клип, чтобы править<br>трансформ, эффекты и аудио.",
 
     "ai.title": "ИИ-чат",
-    "ai.lede": "Опишите монтаж словами. Подключённый агент (Pi, Claude Code, любой MCP-клиент у очереди) заберёт запрос и смонтирует — интерфейс обновится вживую.",
+    "ai.lede": "Опишите монтаж словами. Встроенный ИИ (или подключённый MCP-агент) выполнит его — интерфейс обновится вживую.",
+    "ai.runner.on": "Встроенный ИИ: вкл",
+    "ai.runner.off": "Встроенный ИИ: выкл (задайте серверу OPENAI_BASE_URL / OPENAI_API_KEY) — внешние MCP-агенты всё равно могут брать запросы.",
     "ai.placeholder": "напр. вырежи тишину, добавь субтитры, сделай вертикаль 9:16…",
     "ai.send": "Отправить",
     "ai.cancel": "Отмена",
