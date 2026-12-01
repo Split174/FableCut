@@ -1,0 +1,22 @@
+#!/usr/bin/env node
+/* A tiny Pi RPC stand-in for the transport tests; communicates over JSONL. */
+"use strict";
+let data = "";
+process.stdin.setEncoding("utf8");
+process.stdin.on("data", (part) => {
+  data += part;
+  let i;
+  while ((i = data.indexOf("\n")) !== -1) {
+    const line = data.slice(0, i); data = data.slice(i + 1);
+    if (!line) continue;
+    const cmd = JSON.parse(line);
+    const send = (o) => process.stdout.write(JSON.stringify(o) + "\n");
+    if (cmd.type === "prompt") {
+      send({ type: "response", id: cmd.id, success: true, data: { disposition: "started" } });
+      send({ type: "tool_execution_start", toolName: "fablecut_transcribe", toolCallId: "tool-1" });
+      send({ type: "tool_execution_end", toolName: "fablecut_transcribe", toolCallId: "tool-1", isError: false });
+      send({ type: "message_end", message: { role: "assistant", stopReason: cmd.message === "error" ? "error" : "stop", errorMessage: cmd.message === "error" ? "provider failed" : undefined, content: [{ type: "text", text: "Ответ: " + cmd.message }] } });
+      send({ type: "agent_settled", aborted: false });
+    } else send({ type: "response", id: cmd.id, success: true, data: { ok: true } });
+  }
+});

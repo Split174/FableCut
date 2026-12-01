@@ -99,7 +99,7 @@ about 150 ms. A human and an agent can work the same timeline at once.
   result labelled with its licence (free to use, credit, non-commercial, share
   alike, no edits); an imported track keeps its licence, and the export lists
   the credits for the video's description. Agents use `fablecut_music`.
-- AI Chat: the side tab where the edit is described in words and the built-in AI (OpenAI-compatible API, `OPENAI_BASE_URL` / `OPENAI_API_KEY`) executes it at once; without a key, external MCP agents can take requests from the queue. Quick actions run locally with no key. Agents use `fablecut_ai_queue`.
+- AI Chat: a persistent Pi session uses FableCut MCP tools to edit, transcribe and caption. Docker includes Pi; configure `OPENAI_BASE_URL` / `OPENAI_API_KEY` or a trusted provider extension under `/data/pi`. With no provider, external MCP agents can still claim requests via `fablecut_ai_queue`.
 - Interface language: EN / RU (`i18n.js`).
 - Docker: `Dockerfile` + `docker-compose.yml`, same port 7777.
 - Workflows: save a routine you want repeated (a podcast clean-up, the weekly

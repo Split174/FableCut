@@ -3,6 +3,12 @@
 # exports/ and every local project backup (a ~700 MB bundle of private
 # footage instead of a ~700 KB one).
 
+# Local environment and credentials
+pi/
+.env
+.env.*
+!.env.example
+
 # Runtime user data — recreated automatically on first run
 project.json
 project-*.json

@@ -50,7 +50,7 @@ const { createProxies } = require("./proxy");
 const { createMediaFiles, canonicalSrc } = require("./media-files");
 const { createTranscripts } = require("./transcripts");
 const { createAiQueue } = require("./ai-queue");
-const { createAiRunner } = require("./ai-runner");
+const { createPiRunner } = require("./pi-runner");
 const Delivery = require("./delivery");
 const { createProjects } = require("./projects");
 const { createHistory } = require("./history");
@@ -147,27 +147,12 @@ const proxies = createProxies({ dir: PROXIES_DIR, resolveSrc, probe: probeFile, 
 const transcripts = createTranscripts({ dir: path.join(ANALYSIS_DIR, "transcripts"), resolveSrc });
 /* The AI chat queue: the side tab's requests wait here for an agent (fablecut_ai_queue). */
 const aiQueue = createAiQueue({ file: path.join(ANALYSIS_DIR, "ai-queue.json") });
-/* Built-in queue executor: an OpenAI-compatible model turns words into patch ops
-   (ai-runner.js). Idle without OPENAI_BASE_URL / OPENAI_API_KEY — then only
-   external MCP agents (fablecut_ai_queue) work the queue. */
-const aiRunner = createAiRunner({
-  aiQueue,
-  readProject: () => JSON.parse(fs.readFileSync(PROJECT_FILE, "utf8").replace(new RegExp("^\\uFEFF"), "")),
-  writeProject: (doc) => {
-    const tmp = PROJECT_FILE + ".ai.tmp";
-    fs.writeFileSync(tmp, JSON.stringify(doc, null, 2));
-    fs.renameSync(tmp, PROJECT_FILE);
-  },
-  ctx: {
-    savedItems: (kind) => readSaved(kind).map((x) =>
-      (kind === "presets" ? Templates.normalizePreset(x.data) : Templates.normalizeTemplate(x.data))).filter(Boolean),
-    audioChannels: () => null,
-    checkProfile: (id) => (loadEncodeProfiles().profiles[id] ? id : null),
-    deliveryPresets: [],
-    mediaInfo: (src) => { const f = resolveSrc(src); return f ? probeFile(f) : null; },
-  },
-  broadcast,
-});
+// A crashed worker may already have edited the project; never replay its turn.
+aiQueue.failInterrupted("pi");
+aiQueue.failInterrupted("ai-runner"); // requests claimed by the pre-Pi worker
+/* Pi runs separately, keeps its session under the data directory and calls
+   the same MCP server as external agents. No project writes in this process. */
+const aiRunner = createPiRunner({ aiQueue, dataDir: DATA_DIR, appDir: APP_DIR, port: PORT, broadcast });
 const mediaFiles = createMediaFiles({ mediaDir: MEDIA_DIR });
 /* A /media/… src → its absolute path (whether or not the file is there now). */
 function srcFile(src) {
@@ -1148,7 +1133,7 @@ const server = http.createServer(async (req, res) => {
       broadcast("ai-chat", JSON.stringify({ action: p.split("/").pop() || "push", id: body.id || (out.item && out.item.id) || null }));
       sendJSON(res, 200, { ...out, runner: aiRunner.status() });
       // the built-in model executor picks the request up at once (no-op without a key)
-      if (p === "/api/ai-chat") aiRunner.tick().catch(() => { });
+      if (p === "/api/ai-chat") aiRunner.drain().catch((e) => console.error("AI queue:", e.message));
     } catch (e) {
       sendJSON(res, e.code === 404 ? 404 : e.code === 409 ? 409 : 400, { error: String(e.message || e) });
     }
@@ -1776,6 +1761,10 @@ const server = http.createServer(async (req, res) => {
   let file = p === "/" ? "/index.html" : p;
   file = path.normalize(path.join(ROOT, file));
   if (!file.startsWith(ROOT + path.sep)) { res.writeHead(403); res.end(); return; }
+  // In a checkout DATA_DIR may be ROOT. Never serve Pi's credentials,
+  // extension configuration or persisted conversation via the static server.
+  const piDir = path.resolve(process.env.FABLECUT_PI_DIR || path.join(DATA_DIR, "pi"));
+  if (file === piDir || file.startsWith(piDir + path.sep)) { res.writeHead(403); res.end(); return; }
   serveFile(req, res, file);
 });
 
@@ -1802,6 +1791,7 @@ server.listen(PORT, HOST, () => {
   for (const issue of enc.issues || []) console.log(`     ⚠ ${issue}`);
   console.log("");
   startExportSweep();
+  aiRunner.drain().catch((e) => console.error("AI queue:", e.message));
 });
 
 let shuttingDown = false;
@@ -1809,6 +1799,7 @@ function shutdown() {
   if (shuttingDown) return;
   shuttingDown = true;
   stopExportSweep();
+  aiRunner.close();
   for (const id of [...exportSessions.keys()]) cleanupExport(id);
   exportJobs.shutdown();
   server.close(() => process.exit(0));

@@ -400,6 +400,14 @@ test("the server's own LAN IP is allowed (editor on one box, browser on another)
   }
 });
 
+test("Pi configuration under the app root is never served as static files", async (t) => {
+  const dir = makeDataDir(t);
+  const { base } = await startServer(t, dir, { ...NO_WATCH, FABLECUT_PI_DIR: path.join(__dirname) });
+  const res = await fetch(base + "/test/helpers.js");
+  assert.equal(res.status, 403);
+  assert.equal((await fetch(base + "/app.js")).status, 200);
+});
+
 test("traversal out of the served roots and dot-directories are refused", async (t) => {
   const dir = makeDataDir(t);
   const { port } = await startServer(t, dir, NO_WATCH);

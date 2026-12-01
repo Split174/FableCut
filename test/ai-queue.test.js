@@ -52,6 +52,18 @@ test("queue refuses garbage and double takes", async (t) => {
   assert.equal(gone.status, 404);
 });
 
+test("restart marks only interrupted Pi work failed, without replaying it", (t) => {
+  const path = require("node:path");
+  const { createAiQueue } = require("../ai-queue");
+  const q = createAiQueue({ file: path.join(makeDataDir(t), "queue.json") });
+  const a = q.push("Pi request", null).item;
+  const b = q.push("External request", null).item;
+  q.claim(a.id, "pi"); q.claim(b.id, "other-agent");
+  assert.equal(q.failInterrupted("pi"), 1);
+  assert.equal(q.list().find((x) => x.id === a.id).status, "failed");
+  assert.equal(q.list().find((x) => x.id === b.id).status, "claimed");
+});
+
 test("answer with error marks the request failed", async (t) => {
   const { base } = await boot(t);
   const { item } = await (await post(base, "/api/ai-chat", { message: "сломай всё" })).json();

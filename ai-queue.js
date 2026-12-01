@@ -94,6 +94,19 @@ function createAiQueue({ file }) {
       write(list.filter((x) => x.id !== it.id));
       return { items: this.list() };
     },
+    /** A server restart cannot resume an in-flight Pi turn safely. */
+    failInterrupted(by) {
+      const list = this.list();
+      let changed = 0;
+      for (const it of list) {
+        if (it.status !== "claimed" || it.claimedBy !== by) continue;
+        it.status = "failed";
+        it.error = "Server restarted while the agent was working. Check the timeline before retrying.";
+        it.updated = Date.now(); changed++;
+      }
+      if (changed) write(list);
+      return changed;
+    },
     prune() {
       const list = this.list();
       write(list);

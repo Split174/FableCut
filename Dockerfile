@@ -7,10 +7,14 @@ RUN apt-get update \
   && apt-get install -y --no-install-recommends ffmpeg ca-certificates \
   && rm -rf /var/lib/apt/lists
 
+# Pi is a separate agent process. FableCut's own runtime remains dependency-free.
+RUN npm install --global @earendil-works/pi-coding-agent@1.5.2 \
+  && npm cache clean --force
+
 WORKDIR /app
 COPY package.json server.json manifest.json glama.json .mcp.json encoding-profiles.json cli.js ./
 COPY *.js ./
-COPY index.html style.css favicon.svg ./
+COPY index.html style.css favicon.svg CLAUDE.md ./
 COPY icons/ ./icons/
 COPY library/ ./library/
 COPY skills/ ./skills/

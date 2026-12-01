@@ -28,6 +28,9 @@ services:
       - OPENAI_BASE_URL=${OPENAI_BASE_URL:-}
       - OPENAI_API_KEY=${OPENAI_API_KEY:-}
       - FABLECUT_AI_MODEL=${FABLECUT_AI_MODEL:-deepseek/deepseek-v4.1-flash}
+      # Optional Pi provider extension/model, installed under /data/pi.
+      - FABLECUT_PI_PROVIDER=${FABLECUT_PI_PROVIDER:-}
+      - FABLECUT_PI_MODEL=${FABLECUT_PI_MODEL:-}
     volumes:
       - fablecut-data:/data
     restart: unless-stopped

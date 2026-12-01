@@ -52,7 +52,7 @@
       if (els.aiRunner) {
         const r = state.runner;
         els.aiRunner.textContent = r && r.configured
-          ? `${t("ai.runner.on")}${r.model ? " · " + r.model : ""}${r.running ? " · …" : ""}`
+          ? `${t("ai.runner.on")}${r.model ? " · " + r.model : ""}${r.running ? " · " + (r.progress || "…") : ""}`
           : t("ai.runner.off");
       }
       const items = Array.isArray(state.items) ? state.items : [];

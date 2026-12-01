@@ -2544,7 +2544,8 @@ obvious cuts were missed, raise it if motion is being misread as cuts.
   (a ticket), `GET /api/export/job/ticket?id=`, `POST /api/export/job/claim?id=`
   (first tab wins, else 409), `POST /api/export/job/report?id=`
   `{progress} | {status:"done", src} | {status:"failed", error}` → `{cancel}`.
-- AI agent queue (see "AI chat"): `GET /api/ai-chat` → `{items}` ·
+- AI agent queue (see "AI chat"): `GET /api/ai-chat` → `{items, runner}` (runner
+  reports `configured`, `model`, `running`, `progress`, `engine`) ·
   `POST /api/ai-chat {message, context?}` → `{item, items}` · `POST /api/ai-chat/claim {id, by?}`
   → `{item, items}` (409 when already taken) · `POST /api/ai-chat/answer {id, result?|error?}`
   → `{item, items}` · `POST /api/ai-chat/cancel {id}` → `{items}`. Every change is also
@@ -2552,21 +2553,42 @@ obvious cuts were missed, raise it if motion is being misread as cuts.
 
 ## AI chat
 
-The right panel has an **AI Chat** tab. The user describes the edit in words
-(«cut the silences, add subtitles, make a 9:16 version»); the request — message plus a
-compact timeline context (project, canvas, playhead, one line per clip) — is stored in
-the agent queue (`analysis/ai-queue.json`, via `POST /api/ai-chat`). With the built-in
-runner configured (`OPENAI_BASE_URL` + `OPENAI_API_KEY`, optional `FABLECUT_AI_MODEL`)
-the server executes it at once with an OpenAI-compatible model (default
-`deepseek/deepseek-v4.1-flash`); otherwise it waits until an external agent picks it up. The tab polls `GET /api/ai-chat` (and listens for SSE `ai-chat`)
-and renders each request as waiting → claimed → done | failed.
+The right panel has an **AI Chat** tab. Messages are queued in
+`analysis/ai-queue.json`; the built-in Pi worker (`pi-runner.js`, `pi-rpc.js`)
+processes them in order using a persistent Pi session and FableCut's MCP tools.
+The worker sends the selected clip IDs and playhead as context. Pi retains the
+conversation and tool results across turns and server restarts, subject to Pi's
+normal context compaction; this is one shared conversation, not one per project.
+The UI reports the current tool and listens for SSE `ai-chat`; after a tool call
+it also gets `change` immediately instead of waiting solely on filesystem watches.
+On restart, interrupted Pi requests are marked failed, not replayed: inspect the
+project before retrying because the tool may have completed before interruption.
 
-The built-in runner (`ai-runner.js`) asks the model for `{ops, reply}` JSON and
-applies the ops with the same `ProjectOps.applyPatch` the MCP server runs — one queue
-request is one revision, and the UI hot-reloads via SSE `change`. A model answer that
-is not valid ops JSON fails the request without touching the project. The side tab
-shows whether the runner is on; `GET /api/ai-chat` also returns `runner:{configured,
-model, running}`.
+The Docker image installs Pi separately; FableCut's own Node server remains
+standard-library only. Configure an OpenAI-compatible provider with
+`OPENAI_BASE_URL`, `OPENAI_API_KEY` and optional `FABLECUT_AI_MODEL` (default
+`deepseek/deepseek-v4.1-flash`) in `.env`. For a trusted Pi provider extension,
+install it in `/data/pi` (for example `docker compose exec -e
+PI_CODING_AGENT_DIR=/data/pi fablecut pi install <source>`) and set
+`FABLECUT_PI_PROVIDER` and `FABLECUT_PI_MODEL` in `.env`, then restart the
+container. The Pi agent directory, extensions and sessions are under `FABLECUT_PI_DIR` or
+`<FABLECUT_DATA_DIR>/pi` by default, hence persist on the Docker data volume.
+`mcp.json` entry `fablecut` and `models.json` provider `fablecut-openai` are
+managed by FableCut; other entries are preserved. For a non-Docker install Pi
+must be on PATH (or set `FABLECUT_PI_COMMAND`). Tool-calling support is required
+of the selected model. With no provider configured, external MCP agents can still
+claim queued requests.
+
+Ask Pi to transcribe speech and it can call `fablecut_transcribe`; ask for
+subtitles and it can call `fablecut_captions`. Whisper runs in an open editor tab
+(or headless Chrome when available); the model and library are downloaded on
+first use. Docker does not include Chrome, so keep the editor tab open. Actual
+transcription takes time and depends on the footage, browser, network and model.
+
+**Security:** the editor and its file/MCP APIs are not authenticated. Only expose
+them to trusted users and networks. Pi provider extensions are trusted executable
+code with access to the agent's environment and project data. API keys stay in the
+server environment, not in generated `models.json` or the chat response.
 
 **External agents** drive the same queue with `fablecut_ai_queue`: `list` shows pending requests with their
 context; `claim {id, by?}` takes one (409 when another agent got there first — pick

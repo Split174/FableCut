@@ -10086,7 +10086,7 @@ function aiChatContext() {
     return {
       lang: currentLang(),
       project: project.name, canvas: `${project.width}x${project.height}@${project.fps}`,
-      playhead: +state.time.toFixed(2),
+      playhead: +state.time.toFixed(2), selectedClipIds: [...state.selIds],
       clips: lines.slice(0, 200),
     };
   } catch { return null; }

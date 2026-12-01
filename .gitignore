@@ -25,6 +25,8 @@ Thumbs.db
 
 # Local docker compose settings (host IPs, API keys) — see .env.example
 .env
+# Pi configuration, credentials and chat sessions when DATA_DIR is the repo
+/pi/
 
 # Nub
 .nub-cache/
