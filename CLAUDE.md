@@ -200,6 +200,10 @@ Or with Docker (ffmpeg included, same port, data in a named volume):
 docker compose up     # → http://localhost:7777 (./Dockerfile, ./docker-compose.yml)
 ```
 
+Docker reads host-specific settings (port, LAN hosts, AI keys) from a
+gitignored `.env` next to it — copy `.env.example` once, edit that, and `git pull`
+never conflicts with local tweaks.
+
 LAN: run with `HOST=0.0.0.0` and open `http://<that-box-ip>:7777/` from the
 other machine — the server allows its own LAN addresses without extra config
 (anything else goes in `FABLECUT_ALLOWED_HOSTS`). In Docker also set

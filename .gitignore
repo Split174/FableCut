@@ -23,6 +23,9 @@ node_modules/
 .DS_Store
 Thumbs.db
 
+# Local docker compose settings (host IPs, API keys) — see .env.example
+.env
+
 # Nub
 .nub-cache/
 

@@ -5,6 +5,12 @@ services:
     container_name: fablecut
     ports:
       - "${PORT:-7777}:7777"
+    # Local overrides live in .env (gitignored, see .env.example) — copy it
+    # once and never touch this file for host-specific settings again:
+    # PORT, FABLECUT_ALLOWED_HOSTS, OPENAI_* are all read from there.
+    env_file:
+      - path: .env
+        required: false
     environment:
       - HOST=0.0.0.0
       - PORT=7777
@@ -13,15 +19,15 @@ services:
       - FABLECUT_DATA_DIR=/data
       # LAN access (editor on one box, browser on another): HOST is already
       # 0.0.0.0 here — also name the address the browser uses, because the
-      # container sees its own IP, not the host's. Example for a mini-PC at
-      # 192.168.100.3 opened from a laptop as http://192.168.100.3:7777/ :
-      # - FABLECUT_ALLOWED_HOSTS=192.168.100.3
+      # container sees its own IP, not the host's. Set it in .env:
+      # FABLECUT_ALLOWED_HOSTS=192.168.100.3  (mini-PC opened from a laptop)
+      - FABLECUT_ALLOWED_HOSTS=${FABLECUT_ALLOWED_HOSTS:-}
       # Built-in AI chat executor (OpenAI-compatible). Leave unset and the
-      # queue works for external MCP agents only. Never commit a key here —
-      # pass it from the shell or an untracked .env file:
-      # - OPENAI_BASE_URL=https://api.openai.com/v1
-      # - OPENAI_API_KEY=${OPENAI_API_KEY}
-      # - FABLECUT_AI_MODEL=${FABLECUT_AI_MODEL:-deepseek/deepseek-v4.1-flash}
+      # queue works for external MCP agents only. Keys live in .env, never
+      # in this file:
+      - OPENAI_BASE_URL=${OPENAI_BASE_URL:-}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - FABLECUT_AI_MODEL=${FABLECUT_AI_MODEL:-deepseek/deepseek-v4.1-flash}
     volumes:
       - fablecut-data:/data
     restart: unless-stopped
