@@ -8,10 +8,14 @@ const T = require("../transcribe.js");
 const ProjectOps = require("../project-ops.js");
 
 test("model and language are defaulted and checked", () => {
-  assert.equal(T.model(), "base");
-  assert.equal(T.model("small"), "small");
+  assert.equal(T.model(), "small");
+  assert.equal(T.model("base"), "base");
   assert.throws(() => T.model("large"), /model must be base or small/);
   assert.equal(T.language(), null);
+  assert.equal(T.requestLanguage(), "ru");
+  assert.equal(T.requestLanguage(null), null, "explicit null means auto-detect");
+  assert.equal(T.requestLanguage("auto"), null);
+  assert.equal(T.requestLanguage("en"), "en");
   assert.equal(T.language("auto"), null);
   assert.equal(T.language("EN"), "en");
   assert.equal(T.language("Hindi"), "hi");

@@ -154,7 +154,12 @@ big operation (cutting silences, snapping to the beat, reframing), and every
   shot lasts 1, 2, 4, 8 or 16 beats. Agents use `fablecut_beats`.
 - **Transcripts and text-based editing** — the **Transcript** tab turns speech
   into words with times, in the browser (Whisper; the model downloads once;
-  audio is processed in the editor browser, which may be on another computer). Click a word to go there, select words
+  audio is processed in the editor browser, which may be on another computer).
+  New requests default to **Small + Russian**; Base and other languages or
+  auto-detection remain available. Existing browser preferences are preserved.
+  Saved transcripts are reused until explicitly re-transcribed; re-transcription
+  replaces the saved text and does not automatically update existing captions.
+  Click a word to go there, select words
   and press Delete to cut them, or find a phrase and cut every time it is said.
   Agents use `fablecut_transcribe_in_editor` to read an interview, find a line
   and cut it; the original `fablecut_transcribe` remains available to MCP clients.

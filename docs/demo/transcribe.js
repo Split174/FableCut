@@ -25,7 +25,8 @@
     base: { id: "onnx-community/whisper-base_timestamped", label: "Base", mb: 77 },
     small: { id: "onnx-community/whisper-small_timestamped", label: "Small", mb: 250 },
   };
-  const DEFAULT_MODEL = "base";
+  const DEFAULT_MODEL = "small";
+  const DEFAULT_LANGUAGE = "ru";
   /** transformers.js, pinned. Fetched by the worker only when something is transcribed. */
   const LIBRARY = "https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.1/dist/transformers.min.js";
   /** Whisper listens at 16 kHz, mono. */
@@ -66,6 +67,10 @@
     if (byName) return byName;
     throw new Error(`language must be a Whisper language code such as en, es, hi or ja (or auto), not ${JSON.stringify(l)}`);
   }
+
+  /** Defaults for a new transcription request; null / "auto" explicitly select
+   *  language detection. Keep language() useful for reading old settings. */
+  function requestLanguage(l) { return l === undefined ? DEFAULT_LANGUAGE : language(l); }
 
   /** Where to split `pcm` (mono samples at `rate`) into pieces Whisper takes in one go (≤ 30 s):
    *  each piece ends at the quietest 50 ms between `min` and `max` seconds in, so no word is cut
@@ -287,8 +292,8 @@
   const total = (spans) => r4(spans.reduce((n, s) => n + (s.to - s.from), 0));
 
   return {
-    MODELS, DEFAULT_MODEL, LIBRARY, RATE, LANGUAGES, MIN_CUT,
-    model, language, plan, quiet, joinChunks, validate, ramped, clipWords, layout, norm, find, union,
+    MODELS, DEFAULT_MODEL, DEFAULT_LANGUAGE, LIBRARY, RATE, LANGUAGES, MIN_CUT,
+    model, language, requestLanguage, plan, quiet, joinChunks, validate, ramped, clipWords, layout, norm, find, union,
     cutSpans, cutOps, text, segments, total,
   };
 });

@@ -1120,7 +1120,7 @@ const server = http.createServer(async (req, res) => {
       if (missing) { sendJSON(res, 404, { error: "no such file: " + missing }); return; }
       const TR = require("./transcribe.js");
       let spec;
-      try { spec = { srcs: [...new Set(t.srcs)], model: TR.model(t.model), language: TR.language(t.language), again: t.again === true }; }
+      try { spec = { srcs: [...new Set(t.srcs)], model: TR.model(t.model), language: TR.requestLanguage(t.language), again: t.again === true }; }
       catch (e) { sendJSON(res, 400, { error: e.message }); return; }
       sendJSON(res, 200, exportJobs.request({ kind: "transcribe", where: opts.where, transcribe: spec }));
     } catch (e) {

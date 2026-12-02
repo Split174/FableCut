@@ -137,6 +137,23 @@ test("idle SSE connections stay alive and keep the editor registered", { timeout
   await post(base, "/api/export/job/cancel?id=" + job.body.id);
 });
 
+test("transcription jobs default to Small and Russian while explicit Base / auto remain available", async (t) => {
+  const { base } = await boot(t);
+  for (const [options, expected] of [
+    [{}, { model: "small", language: "ru" }],
+    [{ model: "base", language: "auto" }, { model: "base", language: null }],
+    [{ model: "base", language: null }, { model: "base", language: null }],
+    [{ language: "en" }, { model: "small", language: "en" }],
+  ]) {
+    const created = await post(base, "/api/transcribe/request", { where: "tab", transcribe: { srcs: ["/media/a.wav"], ...options } });
+    assert.equal(created.status, 200);
+    const ticket = (await get(base, "/api/export/job/pending")).body.ticket;
+    assert.equal(ticket.transcribe.model, expected.model);
+    assert.equal(ticket.transcribe.language, expected.language);
+    await post(base, "/api/export/job/cancel?id=" + ticket.id);
+  }
+});
+
 test("a tab can discover and claim a transcription over HTTP when SSE is unavailable", async (t) => {
   const { base } = await boot(t);
   assert.deepEqual((await get(base, "/api/export/job/pending")).body, { ticket: null });
@@ -170,7 +187,7 @@ test("focused editor transcription queues without SSE and cannot accidentally re
   assert.ok(ticket, "the tab can find the job without an SSE connection");
   assert.equal(ticket.kind, "transcribe");
   await post(base, "/api/export/job/claim?id=" + ticket.id);
-  await post(base, "/api/transcript?src=/media/a.wav", { model: "base", language: "en", duration: 10, words: WORDS });
+  await post(base, "/api/transcript?src=/media/a.wav", { model: "small", language: "en", duration: 10, words: WORDS });
   await post(base, "/api/export/job/report?id=" + ticket.id, { status: "done", result: { done: [{ src: "/media/a.wav", words: 5 }], skipped: [], failed: [] } });
   const result = await pending;
   assert.equal(result.isError, false, result.text);
@@ -178,6 +195,41 @@ test("focused editor transcription queues without SSE and cannot accidentally re
   const headless = await mcp.callTool("fablecut_transcribe_headless", { mediaIds: ["m_a"], again: true });
   assert.equal(headless.isError, true);
   assert.match(headless.text, /headless .* was requested/i);
+});
+
+test("editor transcription and caption creation send Small/Russian by default", { timeout: 15000 }, async (t) => {
+  const { dir, base, port } = await boot(t);
+  const mcp = startMcp(t, dir, { FABLECUT_PORT: String(port), FABLECUT_NO_AUTOSTART: "1" });
+  await mcp.request("initialize", { protocolVersion: "2025-11-25" });
+  async function complete(pending, again = false) {
+    let ticket;
+    for (let i = 0; i < 80; i++) {
+      ticket = (await get(base, "/api/export/job/pending")).body.ticket;
+      if (ticket) break;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    assert.ok(ticket, "transcription job should be queued");
+    assert.equal(ticket.transcribe.model, "small");
+    assert.equal(ticket.transcribe.language, "ru");
+    assert.equal(ticket.transcribe.again, again);
+    await post(base, "/api/export/job/claim?id=" + ticket.id);
+    await post(base, "/api/transcript?src=/media/a.wav", { model: "small", language: "ru", duration: 10, words: WORDS });
+    await post(base, "/api/export/job/report?id=" + ticket.id, { status: "done", result: { done: [{ src: "/media/a.wav", words: 5 }], skipped: [], failed: [] } });
+    const result = await pending;
+    assert.equal(result.isError, false, result.text);
+    return result;
+  }
+  const transcribed = await complete(mcp.callTool("fablecut_transcribe_in_editor", { mediaIds: ["m_a"] }));
+  assert.match(transcribed.text, /Transcribed 1 file \(small, ru/);
+  const reused = await mcp.callTool("fablecut_transcribe_in_editor", { mediaIds: ["m_a"], model: "base", language: "auto" });
+  assert.equal(reused.isError, false, reused.text);
+  assert.match(reused.text, /Using 1 existing transcript \(small, ru\)/, "different requested settings do not silently replace it");
+  assert.equal((await get(base, "/api/export/job/pending")).body.ticket, null);
+  const rerun = await complete(mcp.callTool("fablecut_transcribe_in_editor", { mediaIds: ["m_a"], again: true }), true);
+  assert.match(rerun.text, /Transcribed 1 file \(small, ru/);
+  await post(base, "/api/transcript/delete", { src: "/media/a.wav" });
+  const captioned = await complete(mcp.callTool("fablecut_create_captions", { clipIds: ["c_a"], style: "pop" }));
+  assert.match(captioned.text, /Added .*Word pop/);
 });
 
 test("explicit headless without Chrome does not falsely say an open tab is missing", async (t) => {
@@ -207,7 +259,7 @@ test("automatic transcription tolerates a briefly reconnecting editor tab", { ti
   const ticket = await tab.next();
   assert.equal(ticket.kind, "transcribe");
   await post(base, "/api/export/job/claim?id=" + ticket.id);
-  await post(base, "/api/transcript?src=/media/a.wav", { model: "base", language: "en", duration: 10, words: WORDS });
+  await post(base, "/api/transcript?src=/media/a.wav", { model: "small", language: "en", duration: 10, words: WORDS });
   await post(base, "/api/export/job/report?id=" + ticket.id, { status: "done", result: { done: [{ src: "/media/a.wav", words: 5 }], skipped: [], failed: [] } });
   const result = await pending;
   assert.equal(result.isError, false, result.text);
@@ -225,20 +277,21 @@ test("fablecut_transcribe has a tab transcribe, then reads, finds and cuts words
   const pending = mcp.callTool("fablecut_transcribe", { language: "en" });
   const ticket = await tab.next();
   assert.equal(ticket.kind, "transcribe");
-  assert.deepEqual(ticket.transcribe, { srcs: ["/media/a.wav", "/media/music.wav"], model: "base", language: "en", again: false });
+  assert.deepEqual(ticket.transcribe, { srcs: ["/media/a.wav", "/media/music.wav"], model: "small", language: "en", again: false });
   assert.equal((await post(base, "/api/export/job/claim?id=" + ticket.id)).status, 200);
-  await post(base, "/api/transcript?src=/media/a.wav", { model: "base", language: "en", duration: 10, words: WORDS });
-  await post(base, "/api/transcript?src=/media/music.wav", { model: "base", language: "en", duration: 10, words: [] });
+  await post(base, "/api/transcript?src=/media/a.wav", { model: "small", language: "en", duration: 10, words: WORDS });
+  await post(base, "/api/transcript?src=/media/music.wav", { model: "small", language: "en", duration: 10, words: [] });
   await post(base, "/api/export/job/report?id=" + ticket.id, { status: "done", result: { done: [{ src: "/media/a.wav", words: 5 }, { src: "/media/music.wav", words: 0 }], skipped: [], failed: [] } });
   const read = await pending;
   assert.equal(read.isError, false, read.text);
-  assert.match(read.text, /Transcribed 2 files \(base, en, in the open editor tab\)/);
+  assert.match(read.text, /Transcribed 2 files \(small, en, in the open editor tab\)/);
   assert.match(read.text, /\[0:01\.00\] So um, this is great\./);
 
   // already transcribed: no job this time
   const found = await mcp.callTool("fablecut_transcribe", { clipIds: ["c_a"], find: "UM" });
   assert.equal(found.isError, false, found.text);
   assert.doesNotMatch(found.text, /Transcribed/);
+  assert.match(found.text, /Using 1 existing transcript \(small, en\)/);
   assert.match(found.text, /"UM": 1 match:\n  0:01\.40 → 0:01\.70  So «um,» this is great\./);
   assert.match(found.text, /remove 1 span, 0\.5 s/);
   assert.equal(readProject(dir).revision, 3, "find alone changes nothing");

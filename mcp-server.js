@@ -150,17 +150,17 @@ const CAPTION_CREATE_PROPERTIES = {
   track: { type: "string", description: "Video lane; chosen automatically when omitted" },
   replace: { type: "boolean", description: "Replace existing captions (default true)" },
   force: { type: "boolean", description: "Override locked captions only when the user explicitly asks" },
-  model: { type: "string", enum: ["base", "small"], description: "Whisper model when transcription is needed" },
-  language: { type: "string", description: "Spoken language when transcription is needed" },
+  model: { type: "string", enum: ["base", "small"], description: "Whisper model when transcription is needed (default small)" },
+  language: { type: "string", description: "Spoken language when transcription is needed (default ru; auto detects)" },
   where: { type: "string", enum: ["auto", "tab", "headless"], description: "Where to transcribe missing audio: use auto or tab for editor chat; headless only if the user explicitly asks" },
 };
 
 const TRANSCRIBE_PROPERTIES = {
   clipIds: { type: "array", items: { type: "string" }, description: "Clips to transcribe; default is every clip with sound on the timeline" },
   mediaIds: { type: "array", items: { type: "string" }, description: "Instead of clips: whole files in file seconds (find works, cut doesn't)" },
-  model: { type: "string", enum: ["base", "small"], description: "Whisper model: base (default) or small (more accurate, slower)" },
-  language: { type: "string", description: "Spoken language code such as ru or en; omit for automatic detection" },
-  again: { type: "boolean", description: "Transcribe again even when a transcript exists" },
+  model: { type: "string", enum: ["base", "small"], description: "Whisper model: small (default, more accurate) or base (faster)" },
+  language: { type: "string", description: "Spoken language (default ru); use auto for detection or a code such as en" },
+  again: { type: "boolean", description: "Re-transcribe and replace existing transcripts only when explicitly requested; otherwise cached transcripts are reused even if model/language differ" },
   find: { anyOf: [{ type: "string" }, { type: "array", items: { type: "string" } }], description: "A phrase or phrases to find" },
   from: { type: "number", description: "Only words from this time on" },
   to: { type: "number", description: "Only words before this time" },
@@ -448,8 +448,8 @@ const TOOLS = [
         import: { type: "string", description: "An SRT or WebVTT file (absolute path, or a /media/… src) or its text: place its captions" },
         remove: { type: "boolean", description: "Delete every caption clip" },
         force: { type: "boolean", description: "Also replace or remove locked captions (only when the user asked)" },
-        model: { type: "string", enum: ["base", "small"], description: "Transcribing first: the Whisper model (see fablecut_transcribe)" },
-        language: { type: "string", description: "Transcribing first: the spoken language (default: detected)" },
+        model: { type: "string", enum: ["base", "small"], description: "Transcribing first: Whisper model (default small; see fablecut_transcribe)" },
+        language: { type: "string", description: "Transcribing first: spoken language (default ru; auto detects)" },
         where: { type: "string", enum: ["auto", "tab", "headless"], description: "Transcribing first: where (see fablecut_transcribe)" },
       },
     },
@@ -1087,7 +1087,7 @@ function timelineSig(doc) {
    fablecut_transcribe and fablecut_captions. */
 async function speechWords(args, fileMode) {
   const T = require("./transcribe.js");
-  const model = T.model(args.model), language = T.language(args.language);
+  const model = T.model(args.model), language = T.requestLanguage(args.language);
   const doc = readProject();
   const readRev = doc.revision || 0;
   const mediaById = new Map((doc.media || []).map((m) => [m.id, m]));
@@ -1158,6 +1158,15 @@ async function speechWords(args, fileMode) {
     const g = await apiJSON("GET", "/api/transcript?src=" + encodeURIComponent(src));
     if (g.status === 200 && g.body?.transcript) docs.set(src, T.validate(g.body.transcript));
   }
+  const reused = srcs.filter((src) => !todo.includes(src) && docs.has(src));
+  if (reused.length) {
+    const versions = [...new Set(reused.map((src) => {
+      const d = docs.get(src);
+      return `${d.model || "unknown model"}, ${d.language || "unknown language"}`;
+    }))];
+    note += `Using ${reused.length} existing transcript${reused.length === 1 ? "" : "s"} (${versions.join("; ")}); ` +
+      `changing model or language does not replace them. Use again:true only when the user asks to re-transcribe.\n`;
+  }
   const langs = [...new Set([...docs.values()].map((d) => d.language === "auto" ? "detected" : d.language).filter(Boolean))];
   const without = srcs.filter((s) => !docs.has(s));
   let words, scope;
@@ -1175,7 +1184,7 @@ async function speechWords(args, fileMode) {
 /* fablecut_transcribe: transcripts from the editor (a job), read on the timeline, found, cut. */
 async function transcribeTool(args) {
   const T = require("./transcribe.js");
-  const model = T.model(args.model), language = T.language(args.language);
+  const model = T.model(args.model), language = T.requestLanguage(args.language);
   const finds = (args.find == null ? [] : Array.isArray(args.find) ? args.find : [args.find]).map(String).filter((q) => T.norm(q));
   if (args.find != null && !finds.length) throw new Error("find needs a word or phrase with letters or digits in it");
   const fileMode = Array.isArray(args.mediaIds) && args.mediaIds.length;

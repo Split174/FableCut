@@ -9280,9 +9280,9 @@ let transcriptGen = 0;               // bumps whenever a transcript arrives or c
 function transcribeSettings() {
   let o = {};
   try { o = JSON.parse(localStorage.getItem(TRANSCRIBE_KEY) || "{}"); } catch { }
-  let model = FableCutTranscribe.DEFAULT_MODEL, language = null, captionStyle = null;
+  let model = FableCutTranscribe.DEFAULT_MODEL, language = FableCutTranscribe.DEFAULT_LANGUAGE, captionStyle = null;
   try { model = FableCutTranscribe.model(o.model); } catch { }
-  try { language = FableCutTranscribe.language(o.language); } catch { }
+  try { language = FableCutTranscribe.requestLanguage(o.language); } catch { }
   try { captionStyle = typeof FableCutCaptions !== "undefined" && o.captionStyle ? FableCutCaptions.style(o.captionStyle) : null; } catch { }
   return { model, language, captionStyle };
 }
@@ -9497,9 +9497,9 @@ function buildTranscriptPage() {
   root.innerHTML = `<div class="tr-head">
       <div class="tr-row">
         <button type="button" class="btn primary" data-tr-go></button>
-        <select data-tr-model title="Speech model. Base is quick; Small is more accurate and slower. Each downloads once, then stays in this browser">${Object.entries(T.MODELS).map(([k, m]) =>
+        <select data-tr-model title="Speech model. Small is the default and more accurate; Base is faster. Each downloads once, then stays in this browser">${Object.entries(T.MODELS).map(([k, m]) =>
           `<option value="${k}" ${k === set.model ? "selected" : ""}>${m.label} · ${m.mb} MB</option>`).join("")}</select>
-        <select data-tr-lang title="The language spoken. Auto-detect works for most; pick it when a clip is short or mixes languages">
+        <select data-tr-lang title="The spoken language. Russian is the default; choose Auto-detect or another language when needed">
           <option value="auto">Auto-detect</option>${Object.entries(T.LANGUAGES).sort((a, b) => a[1].localeCompare(b[1])).map(([k, n]) =>
             `<option value="${k}" ${k === set.language ? "selected" : ""}>${n}</option>`).join("")}</select>
       </div>
@@ -9886,11 +9886,19 @@ async function runTranscribeJob(ticket, fail) {
   const report = (body, force) => fetch("/api/export/job/report?id=" + encodeURIComponent(ticket.id), { method: "POST", body: JSON.stringify(body) })
     .then((r) => r.json()).then((r) => { if (r?.cancel) cancelTranscribe(); }).catch(() => { });
   if (!srcs.length) return report({ status: "done", result: { done: [], skipped, failed: [] } });
-  let last = 0;
-  const out = await transcribeSrcs(srcs, { model: FableCutTranscribe.model(spec.model), language: spec.language || null }, (f) => {
-    const t = performance.now();
-    if (t - last > 1000) { last = t; report({ progress: f }); }
-  }).catch((e) => ({ done: [], failed: srcs.map((src) => ({ src, error: e.message })) }));
+  let last = 0, progress = 0, out;
+  // Whisper Small may spend more than the server's stall window on one chunk
+  // (or a cold model download). Report that this tab is alive independently
+  // of model progress; this also propagates job cancellation while it waits.
+  const heartbeat = setInterval(() => report({ progress }), 5000);
+  try {
+    out = await transcribeSrcs(srcs, { model: FableCutTranscribe.model(spec.model), language: spec.language || null }, (f) => {
+      progress = f;
+      const t = performance.now();
+      if (t - last > 1000) { last = t; report({ progress }); }
+    });
+  } catch (e) { out = { done: [], failed: srcs.map((src) => ({ src, error: e.message })) }; }
+  finally { clearInterval(heartbeat); }
   for (const d of out.done) if (!d.saved) out.failed.push({ src: d.src, error: "transcribed, but the server didn't save it" });
   out.done = out.done.filter((d) => d.saved);
   if (out.cancelled) return report({ status: "failed", error: "cancelled" });

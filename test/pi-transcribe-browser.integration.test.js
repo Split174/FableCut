@@ -44,7 +44,7 @@ test("chat transcription and captions work with a real editor tab even when SSE 
         const tool = p.tools.find((x) => x.function.name.endsWith(name));
         if (!tool) { send({ role: "assistant", content: `missing ${name}` }); send({}, "stop"); }
         else {
-          const args = [{ mediaIds: ["m_a"], language: "ru" }, { ops: [{ op: "extract", from: 0.9, to: 1.4 }] }, { style: "pop" }][calls - 1];
+          const args = [{ mediaIds: ["m_a"] }, { ops: [{ op: "extract", from: 0.9, to: 1.4 }] }, { style: "pop" }][calls - 1];
           send({ role: "assistant", tool_calls: [{ index: 0, id: `call_${calls}`, type: "function", function: { name: tool.function.name, arguments: JSON.stringify(args) } }] });
           send({}, "tool_calls");
         }
@@ -74,7 +74,7 @@ test("chat transcription and captions work with a real editor tab even when SSE 
   });
   // Replace only speech recognition, not audio decoding or the job protocol.
   await page.route("**/transcribe-worker.js", (route) => route.fulfill({ contentType: "application/javascript", body:
-    `self.onmessage=(e)=>self.postMessage({type:"done",id:e.data.id,chunks:[{text:" ко",timestamp:[0.3,0.5]},{text:" мне",timestamp:[0.5,0.8]},{text:" иди",timestamp:[1.5,1.7]}]})` }));
+    `self.onmessage=(e)=>{if(e.data.model!=="onnx-community/whisper-small_timestamped"||e.data.language!=="ru")self.postMessage({type:"error",id:e.data.id,error:"wrong Whisper defaults"});else self.postMessage({type:"done",id:e.data.id,chunks:[{text:" ко",timestamp:[0.3,0.5]},{text:" мне",timestamp:[0.5,0.8]},{text:" иди",timestamp:[1.5,1.7]}]})}` }));
   await page.goto(`http://fablecut.test:${port}/`, { waitUntil: "load" });
   assert.equal(await page.evaluate(() => window.isSecureContext), false, "exercise LAN-style HTTP, not localhost");
   await page.locator('[data-side="ai"]').click();
@@ -94,6 +94,7 @@ test("chat transcription and captions work with a real editor tab even when SSE 
   assert.equal(await page.evaluate(() => window.__testSSE.readyState), 0);
   assert.ok(pendingRequests.length, "the tab discovered the job via HTTP, not SSE");
   assert.equal(calls, 4);
+  assert.match(JSON.stringify(requests[1].messages), /Transcribed 1 file \(small, ru/, "Pi sees the actual default model and language");
   const tools = requests[0].tools;
   assert.ok(tools.some((x) => /fablecut_transcribe_in_editor$/.test(x.function.name)));
   assert.ok(tools.some((x) => /fablecut_transcribe_headless$/.test(x.function.name)));

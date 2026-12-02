@@ -45,8 +45,9 @@ about 150 ms. A human and an agent can work the same timeline at once.
   call, each framed on the speaker with a hook title and word-timed captions.
 - Reframe: a 9:16, 1:1 or 4:5 copy of an edit whose shots follow the subject
   (a virtual camera, written as ordinary position keys).
-- Transcripts: speech to words with times in the browser (Whisper), read on
-  the timeline; text-based editing (select words or find a phrase and cut it).
+- Transcripts: speech to words with times in the browser (Whisper; new requests
+  default to Small and Russian), read on the timeline; text-based editing (select
+  words or find a phrase and cut it).
   `fablecut_transcribe_in_editor` uses an open editor tab with HTTP recovery
   if SSE disconnects; `fablecut_transcribe_headless` requires a server browser.
 - Captions: from the transcript, timed word by word (subtitle, karaoke, word

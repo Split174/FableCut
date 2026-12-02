@@ -831,19 +831,28 @@ network from the FableCut server to that browser.
 
 | model | download | |
 |---|---|---|
-| `base` (default) | 77 MB | quick: about 15 s per minute of speech on a fast desktop |
-| `small` | 250 MB | often more accurate (accents, noisy rooms, numbers); about twice as slow |
+| `base` | 77 MB | faster, but often less accurate |
+| `small` (default) | 250 MB | often more accurate; slower and more demanding |
 
-Whisper detects the language by itself; give it one (`en`, `es`, `hi`, `ja`, … any
-Whisper code) when a clip is short or mixes languages. Long files are split at
-their quietest moments into pieces of at most 28 s, and stretches of silence are
-skipped (Whisper invents words in silence).
+New transcription requests default to **Small** and Russian (`ru`). Choose
+`language:"auto"` for detection or pass another Whisper language code (`en`, `es`,
+`hi`, `ja`, …). The UI remembers explicit model and language choices in this
+browser, including Auto-detect; those saved choices are not overwritten by new
+defaults. Agent requests have their own parameters and use the same defaults when
+omitted. Small is larger and can take substantially longer, especially on a slower
+laptop; the first download needs internet. Long files are split at their quietest
+moments into pieces of at most 28 s, and stretches of silence are skipped (Whisper
+can invent words in silence).
 
 **One transcript per file**, kept by the server in `analysis/transcripts/`:
 `{v, src, model, language, duration, created, words:[[text, start, end], …]}`,
 times in seconds of the file. Like a proxy it belongs to the file's size and
 modification time, so a replaced or re-rendered file has none until it is
-transcribed again. It is not stored in `project.json`, so it never bloats the
+transcribed again. Existing transcripts are reused even if the defaults or
+requested model/language change. `again:true` (or **Transcribe again**) replaces
+the saved transcript, so only re-transcribe when the user asks; this replacement
+is not undone by timeline undo. Already-created captions do not change automatically.
+It is not stored in `project.json`, so it never bloats the
 timeline, and every clip and sequence that uses the file reads the same one.
 
 **On the timeline** a clip shows the words its window of the file holds, placed
@@ -894,8 +903,10 @@ image does not include a headless browser, so the open tab is required by defaul
   the timeline's words as timed lines: `[0:12.08] Open the demo, nothing to install.`
   `clipIds` limits it to some clips; `from` / `to` limit the time (the reply stops
   at 300 lines); `mediaIds` reads whole files in file seconds instead.
-- `model:"small"`, `language:"es"`, and `again:true` (transcribe again, with another
-  model or language).
+- `model:"base"`, `language:"auto"` or another language code override the
+  Small / Russian defaults. `again:true` re-transcribes and replaces an existing
+  transcript only when requested. A reused transcript reports its saved model
+  and language instead of pretending the new defaults were applied.
 - `find:"phrase"` (or a list) reports each place it is said, with its span, the words
   around it and how much cutting them would remove; `cut:true` extracts them
   (`tracks` and `force` as for `fablecut_silence`). A version of the project is kept
@@ -2548,7 +2559,10 @@ obvious cuts were missed, raise it if motion is being misread as cuts.
   `POST /api/transcript/status {srcs}` → `{status:{src: {words, language, model, duration, created} | false | null}}` ·
   `POST /api/transcript/delete {src}` → `{deleted}`. SSE event `transcript` (`{src}`) after each save or delete.
   `POST /api/transcribe/request {transcribe:{srcs, model?, language?, again?}, where?}` queues a transcription
-  on the export-job queue (poll `GET /api/export/job?id=`); the tab saves each transcript, and the job's
+  on the export-job queue (poll `GET /api/export/job?id=`); omitted `model` and `language`
+  default to `small` and `ru`, while `language:"auto"` or `null` selects detection. The
+  tab sends heartbeats during long chunks so a slow Small inference isn't mistaken for a
+  dead tab; the caller's timeout still applies. The tab saves each transcript, and the job's
   `result` lists `done`, `skipped` and `failed`. See "Transcripts and text-based editing".
 - `POST /api/denoise` — body `{src:"/media/…", amount:"light"|"medium"|"strong"}`: writes a
   noise-reduced FLAC of the whole file into `./media/` (reused if it exists) and returns
