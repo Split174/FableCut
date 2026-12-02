@@ -13,7 +13,7 @@ const os = require("os");
 const path = require("path");
 const { spawn, spawnSync } = require("child_process");
 
-const PENDING_TAB_MS = 20_000;       // an open tab answers SSE within a beat
+const PENDING_TAB_MS = 20_000;       // an editor gets the SSE ticket or finds it by HTTP
 const PENDING_HEADLESS_MS = 90_000;  // a cold browser has to boot and load media
 const STALL_MS = 120_000;            // a running tab reports at least every few seconds
 const KEEP_MS = 60 * 60 * 1000;
@@ -79,7 +79,8 @@ function createExportJobs(opts) {
       if (j.status === "pending" && now - j.created > (j.via === "headless" ? PENDING_HEADLESS_MS : PENDING_TAB_MS))
         end(j, "failed", { error: j.via === "headless"
           ? "the headless browser never picked up the job (it may have failed to start or to load the editor)"
-          : "no editor tab picked up the job — is it busy exporting? Retry with where:\"headless\"" });
+          : j.kind === "transcribe" ? "no editor tab picked up the transcription within 20 seconds — open or reload the editor at the address you normally use, keep it open and retry"
+            : "no editor tab picked up the job — is it busy exporting? Retry with where:\"headless\"" });
       else if (j.status === "running" && now - j.updated > STALL_MS)
         end(j, "failed", { error: "the editor stopped reporting progress (tab closed or browser crashed)" });
       else if (isEnded(j) && now - j.updated > KEEP_MS) jobs.delete(j.id);
@@ -125,7 +126,9 @@ function createExportJobs(opts) {
       const busy = [...jobs.values()].find((j) => !isEnded(j));
       if (busy) throw Object.assign(new Error(`${busy.kind === "scopes" ? "scope reading" : busy.kind === "track" ? "tracking job" : busy.kind === "transcribe" ? "transcription" : "export"} ${busy.id} is still ${busy.status} — wait for it, or cancel it`), { code: 409 });
       const tabs = opts.editors();
-      if (where === "tab" && !tabs) throw Object.assign(new Error("no editor tab is open — open the editor, or use where:\"headless\""), { code: 409 });
+      // A transcription can be picked up by a reconnecting editor via the
+      // pending-job endpoint, even if its SSE stream is currently absent.
+      if (where === "tab" && !tabs && kind !== "transcribe") throw Object.assign(new Error("no editor tab is open — open the editor, or use where:\"headless\""), { code: 409 });
       const now = Date.now();
       const j = {
         id: "x_" + Math.random().toString(36).slice(2, 10), kind, status: "pending", progress: 0,
@@ -138,7 +141,9 @@ function createExportJobs(opts) {
         track: kind === "track" && track ? track : null,
         transcribe: kind === "transcribe" && transcribe ? transcribe : null,
         image: kind === "scopes" && !!image,
-        via: where === "headless" || (where === "auto" && !tabs) ? "headless" : "tab",
+        // When transcription has no tab or headless browser, wait for an
+        // editor's HTTP poll instead of failing just because SSE is absent.
+        via: where === "headless" || (where === "auto" && !tabs && (kind !== "transcribe" || findBrowser())) ? "headless" : "tab",
         created: now, updated: now,
       };
       if (j.via === "headless") launch(j, where, tabs);
@@ -148,6 +153,11 @@ function createExportJobs(opts) {
       return view(j);
     },
     get(id) { const j = jobs.get(id); return j ? view(j) : null; },
+    /** A pending tab job can also be found by a polling editor when SSE is down. */
+    pending() {
+      const j = [...jobs.values()].find((item) => item.status === "pending" && item.via === "tab");
+      return j ? this.ticket(j.id) : null;
+    },
     /** What a tab needs to run the job (headless pages fetch it by id). */
     ticket(id) { const j = jobs.get(id); return j ? { id: j.id, kind: j.kind, range: j.range, profile: j.profile, delivery: j.delivery || null, deliveries: j.deliveries || null, name: j.name || null, time: j.time, revision: j.revision, project: j.project || null, matte: j.matte || null, mask: j.mask || null, track: j.track || null, transcribe: j.transcribe || null, image: !!j.image, status: j.status } : null; },
     /** First tab to claim a pending job runs it. */

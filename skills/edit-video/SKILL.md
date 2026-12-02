@@ -96,7 +96,7 @@ them: look at those with `fablecut_frame` on the new canvas and move them.
 - Video and audio clips must satisfy `in + duration×speed ≤ media.duration`.
 - Crossfades are same-track overlap plus `transitionIn: {type:"fade"}` on the
   later clip — not a separate object.
-- **Speech:** read it before you cut it. `fablecut_transcribe {clipIds:[…the speech clips]}`
+- **Speech:** read it before you cut it. `fablecut_transcribe_in_editor {clipIds:[…the speech clips]}`
   returns their words as timed lines (with no clipIds a music bed is transcribed
   too); `find:"the line"` locates it and `cut:true` extracts it with the pause after it. `fablecut_silence {cut:true}` tightens
   the pauses. Whisper leaves out most "um"s, so don't hunt fillers by text.

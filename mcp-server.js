@@ -152,7 +152,22 @@ const CAPTION_CREATE_PROPERTIES = {
   force: { type: "boolean", description: "Override locked captions only when the user explicitly asks" },
   model: { type: "string", enum: ["base", "small"], description: "Whisper model when transcription is needed" },
   language: { type: "string", description: "Spoken language when transcription is needed" },
-  where: { type: "string", enum: ["auto", "tab", "headless"], description: "Where to transcribe: omit for auto" },
+  where: { type: "string", enum: ["auto", "tab", "headless"], description: "Where to transcribe missing audio: use auto or tab for editor chat; headless only if the user explicitly asks" },
+};
+
+const TRANSCRIBE_PROPERTIES = {
+  clipIds: { type: "array", items: { type: "string" }, description: "Clips to transcribe; default is every clip with sound on the timeline" },
+  mediaIds: { type: "array", items: { type: "string" }, description: "Instead of clips: whole files in file seconds (find works, cut doesn't)" },
+  model: { type: "string", enum: ["base", "small"], description: "Whisper model: base (default) or small (more accurate, slower)" },
+  language: { type: "string", description: "Spoken language code such as ru or en; omit for automatic detection" },
+  again: { type: "boolean", description: "Transcribe again even when a transcript exists" },
+  find: { anyOf: [{ type: "string" }, { type: "array", items: { type: "string" } }], description: "A phrase or phrases to find" },
+  from: { type: "number", description: "Only words from this time on" },
+  to: { type: "number", description: "Only words before this time" },
+  cut: { type: "boolean", description: "Cut the matches of find out of the timeline" },
+  tracks: { type: "array", items: { type: "string" }, description: "cut: the lanes to cut on" },
+  force: { type: "boolean", description: "cut: override locks only if the user explicitly asks" },
+  timeout: { type: "number", description: "Seconds to wait for transcription (default 1800)" },
 };
 
 /* ── Tool definitions ── */
@@ -375,7 +390,7 @@ const TOOLS = [
   },
   {
     name: "fablecut_clips",
-    description: "A long video into short clips, in one call: the clipper's job (a podcast, an interview, a talk, a stream into Shorts / Reels / TikToks). First read what is said with fablecut_transcribe and pick the parts that stand on their own (a tip, an answer, a story, a strong opinion; usually 20–60 s each, starting and ending on a full sentence), then pass them here as timeline seconds. For each one it makes a new sequence on the clip's canvas (default 9:16) holding only that part of the open timeline — the source is left as it was — frames each shot on the subject (as fablecut_reframe), adds a hook title in the top third for the first 3 s (when you give `title`), makes captions timed to the words (as fablecut_create_captions, default style pop), and with export:\"tiktok\" (or any delivery preset) renders each one to exports/, named after the clip. The reply lists each clip and what was done; the first clip is opened. A version is saved first.",
+    description: "A long video into short clips, in one call: the clipper's job (a podcast, an interview, a talk, a stream into Shorts / Reels / TikToks). First read what is said with fablecut_transcribe_in_editor and pick the parts that stand on their own (a tip, an answer, a story, a strong opinion; usually 20–60 s each, starting and ending on a full sentence), then pass them here as timeline seconds. For each one it makes a new sequence on the clip's canvas (default 9:16) holding only that part of the open timeline — the source is left as it was — frames each shot on the subject (as fablecut_reframe), adds a hook title in the top third for the first 3 s (when you give `title`), makes captions timed to the words (as fablecut_create_captions, default style pop), and with export:\"tiktok\" (or any delivery preset) renders each one to exports/, named after the clip. The reply lists each clip and what was done; the first clip is opened. A version is saved first.",
     inputSchema: {
       type: "object",
       required: ["clips"],
@@ -395,25 +410,24 @@ const TOOLS = [
   },
   {
     name: "fablecut_transcribe",
-    description: "What is said, word by word, with times — and text-based editing. Transcribes the clips' speech with Whisper in the editor (an open tab, else headless Chrome / Edge; the speech model downloads once, the audio never leaves the machine), keeps one transcript per file (analysis/transcripts/), and answers with the timeline's words as timed lines (timeline seconds), so you can read an interview, pick the good takes, or find where something is said. find:\"phrase\" (or a list) reports every place it is said — case, punctuation and spacing ignored, whole words only — with the exact span; cut:true then extracts each of them on the targeted tracks (or `tracks`), the words and the pause after them, last first, in one revision: later material moves up, linked stems stay in sync, locked clips stay put (lock the music bed first). A version is saved before a cut. Files already transcribed aren't done again unless again:true. Default clips: every video / audio clip with sound on the open timeline. mediaIds reads whole files instead (file seconds; no cut). The same as the editor's Transcript tab.",
+    description: "What is said, word by word, with times — and text-based editing. Transcribes the clips' speech with Whisper in the editor (an open tab, else headless Chrome / Edge; the speech model downloads once, audio is processed in the editor browser and is not sent to the model provider), keeps one transcript per file (analysis/transcripts/), and answers with the timeline's words as timed lines (timeline seconds), so you can read an interview, pick the good takes, or find where something is said. find:\"phrase\" (or a list) reports every place it is said — case, punctuation and spacing ignored, whole words only — with the exact span; cut:true then extracts each of them on the targeted tracks (or `tracks`), the words and the pause after them, last first, in one revision: later material moves up, linked stems stay in sync, locked clips stay put (lock the music bed first). A version is saved before a cut. Files already transcribed aren't done again unless again:true. Default clips: every video / audio clip with sound on the open timeline. mediaIds reads whole files instead (file seconds; no cut). The same as the editor's Transcript tab.",
     inputSchema: {
       type: "object",
       properties: {
-        clipIds: { type: "array", items: { type: "string" }, description: "Clips to transcribe and read (a video brings its linked stems). Default: every clip with sound on the timeline" },
-        mediaIds: { type: "array", items: { type: "string" }, description: "Instead of clips: whole files, read in file seconds (find works, cut doesn't)" },
-        model: { type: "string", enum: ["base", "small"], description: "Whisper model: base (default, 77 MB, quick) or small (250 MB, more accurate, slower)" },
-        language: { type: "string", description: "The spoken language as a Whisper code (en, es, hi, ja, …) or auto (default: detected)" },
-        again: { type: "boolean", description: "Transcribe again even when a transcript exists (another model or language)" },
-        find: { anyOf: [{ type: "string" }, { type: "array", items: { type: "string" } }], description: "A word or phrase (or several) to find; matches are reported with their timeline spans" },
-        from: { type: "number", description: "Only words from this time on (timeline seconds; file seconds with mediaIds)" },
-        to: { type: "number", description: "Only words before this time" },
-        cut: { type: "boolean", description: "Cut every match of `find` out (default false: only report)" },
-        tracks: { type: "array", items: { type: "string" }, description: "cut: the lanes to cut on (default: the targeted tracks)" },
-        force: { type: "boolean", description: "cut: also cut through locked clips (only when the user asked)" },
+        ...TRANSCRIBE_PROPERTIES,
         where: { type: "string", enum: ["auto", "tab", "headless"], description: "Where to transcribe: auto (default): an open editor tab, else headless · tab · headless. For a request from the editor chat, omit this or use tab; use headless only if explicitly requested." },
-        timeout: { type: "number", description: "Seconds to wait for the transcription (default 1800)" },
       },
     },
+  },
+  {
+    name: "fablecut_transcribe_in_editor",
+    description: "Transcribe speech with Whisper in an open FableCut editor tab, then read timed words, find phrases or cut matches. USE THIS for ordinary chat requests to transcribe or edit by speech; an editor tab can pick the job up over HTTP even if its event stream is disconnected. The tab must remain open. No headless Chrome is required. Arguments work like fablecut_transcribe, except there is no where parameter.",
+    inputSchema: { type: "object", properties: TRANSCRIBE_PROPERTIES, additionalProperties: false },
+  },
+  {
+    name: "fablecut_transcribe_headless",
+    description: "Transcribe speech in a headless browser on the server. USE ONLY if the user explicitly asks to process without an editor tab. Requires a server-side Chromium browser; the default Docker image does not include one. Arguments work like fablecut_transcribe, except there is no where parameter.",
+    inputSchema: { type: "object", properties: TRANSCRIBE_PROPERTIES, additionalProperties: false },
   },
   {
     name: "fablecut_captions",
@@ -1201,7 +1215,7 @@ async function transcribeTool(args) {
   if (!spans.length) return [head + ".", ...report, "Nothing to cut."].join("\n");
   const proj = readProject(), readRev = proj.revision || 0;
   if (timelineSig(proj) !== sig)
-    throw new Error("the timeline changed while transcribing (a clip was moved, trimmed or cut) — nothing cut; run fablecut_transcribe again");
+    throw new Error("the timeline changed while transcribing (a clip was moved, trimmed or cut) — nothing cut; run fablecut_transcribe_in_editor again");
   const end = (p) => p.clips.reduce((m, c) => Math.max(m, c.start + c.duration), 0);
   const before = end(proj);
   ProjectOps.applyPatch(proj, T.cutOps(spans, { tracks: args.tracks, force: args.force === true }), { savedItems });
@@ -1209,7 +1223,7 @@ async function transcribeTool(args) {
   try { createHistory({ projects: createProjects({ dataDir: DATA_DIR, projectFile: PROJECT_FILE, libraryDir: LIBRARY_DIR }) }).beforeAgent("Before cutting words"); }
   catch (e) { verWarn = ` Warning: no version was saved before the cut (${e.message}).`; }
   const diskRev = readProject().revision || 0;   // a failed read stops it: never write over what we can't see
-  if (diskRev !== readRev) throw new Error(`the project changed while cutting (revision ${readRev} → ${diskRev}) — nothing cut; run fablecut_transcribe again`);
+  if (diskRev !== readRev) throw new Error(`the project changed while cutting (revision ${readRev} → ${diskRev}) — nothing cut; run fablecut_transcribe_in_editor again`);
   proj.revision = readRev + 1;
   writeProject(proj);
   lastReadRevision = proj.revision;
@@ -1292,9 +1306,10 @@ async function captionsTool(args) {
     (old.length ? `, replacing ${old.length}` : "") + ` (revision ${proj.revision}). UI hot-reloaded.\n` + sample.join("\n") +
     (list.length > 3 ? `\n  … ${list.length - 3} more` : "") + "\nfablecut_frame {time} shows how one looks; export:\"srt\" writes a subtitle file.";
 }
-/* Purpose-specific caption tools keep creation and file operations separate.
-   Validate even for raw MCP clients, not only clients applying inputSchema. */
-async function focusedCaptionTool(name, args) {
+/* Validate focused tool arguments even for raw MCP clients, not only clients
+   that apply inputSchema. This prevents a model's invented mode from slipping
+   through and changing the tool's meaning. */
+function validateFocusedArgs(name, args) {
   const schema = TOOLS.find((tool) => tool.name === name).inputSchema;
   if (!args || typeof args !== "object" || Array.isArray(args)) throw new Error("arguments must be an object");
   for (const key of Object.keys(args)) {
@@ -1305,8 +1320,19 @@ async function focusedCaptionTool(name, args) {
     if (spec.type === "string" && typeof value !== "string") throw new Error(`${key} must be a string`);
     if (spec.type === "array" && (!Array.isArray(value) || !value.every((x) => typeof x === "string" && x))) throw new Error(`${key} must be an array of non-empty strings`);
     if (spec.enum && !spec.enum.includes(value)) throw new Error(`${key} must be one of ${spec.enum.join(", ")}`);
+    if (key === "find" && !(typeof value === "string" || (Array.isArray(value) && value.every((x) => typeof x === "string")))) throw new Error("find must be a string or an array of strings");
   }
   for (const key of schema.required || []) if (!Object.hasOwn(args, key) || !args[key]) throw new Error(`${name} requires ${key}`);
+}
+function focusedTranscribeTool(name, args) {
+  validateFocusedArgs(name, args);
+  if (args.clipIds?.length && args.mediaIds?.length) throw new Error("choose clipIds or mediaIds, not both");
+  return transcribeTool({ ...args, where: name === "fablecut_transcribe_in_editor" ? "tab" : "headless" });
+}
+
+/* Purpose-specific caption tools keep creation and file operations separate. */
+async function focusedCaptionTool(name, args) {
+  validateFocusedArgs(name, args);
   if (Object.hasOwn(args, "clipIds") && !args.clipIds.length) throw new Error("clipIds cannot be empty; omit it to use every clip with sound");
   if (args.from != null && args.from < 0 || args.to != null && args.to < 0) throw new Error("from and to must be non-negative");
   if (args.from != null && args.to != null && args.to <= args.from) throw new Error("to must be greater than from");
@@ -2009,6 +2035,9 @@ async function callTool(name, args, attempt = 0) {
       return clipsTool(args);
     case "fablecut_transcribe":
       return transcribeTool(args);
+    case "fablecut_transcribe_in_editor":
+    case "fablecut_transcribe_headless":
+      return focusedTranscribeTool(name, args);
     case "fablecut_captions":
       return captionsTool(args);
     case "fablecut_create_captions":

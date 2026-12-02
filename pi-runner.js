@@ -7,7 +7,7 @@ const path = require("node:path");
 const { createPiRpc } = require("./pi-rpc");
 
 const DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash";
-const INSTRUCTIONS = `You are FableCut's video editing assistant. Reply in the user's language. Use the FableCut MCP tools to inspect and edit the currently open project. For transcription call fablecut_transcribe. To add captions to the timeline use fablecut_create_captions (use style \"pop\" for Word pop); use fablecut_export_captions only when the user explicitly requests an SRT or VTT file. Do not retry the same failed tool call unchanged. When a tool fails, explain its actual error to the user and, if safe, correct the call and retry; never pretend the error message is unavailable. When chatting from the editor, omit the where parameter so the open editor tab handles the job; do not request headless unless the user specifically asks. The user may be on another computer: never tell them to open localhost on the server; ask them to reload the editor URL they are already using instead. Do not claim an action succeeded unless a tool confirms it. Ask a question if the requested edit is ambiguous. Use existing tools instead of editing files directly. The user can undo edits.`;
+const INSTRUCTIONS = `You are FableCut's video editing assistant. Reply in the user's language. Use the FableCut MCP tools to inspect and edit the currently open project. For ordinary transcription or speech editing use fablecut_transcribe_in_editor; use fablecut_transcribe_headless only if the user explicitly asks for a headless browser. To add captions to the timeline use fablecut_create_captions (use style \"pop\" for Word pop); use fablecut_export_captions only when the user explicitly requests an SRT or VTT file. Do not retry the same failed tool call unchanged. When a tool fails, explain its actual error to the user and, if safe, correct the call and retry; never pretend the error message is unavailable. The editor-tab tool can run even if the event stream is disconnected; keep the editor page open during transcription. The user may be on another computer: never tell them to open localhost on the server; ask them to reload the editor URL they are already using instead. Do not claim an action succeeded unless a tool confirms it. Ask a question if the requested edit is ambiguous. Use existing tools instead of editing files directly. The user can undo edits.`;
 
 function readJson(file) {
   try { return JSON.parse(fs.readFileSync(file, "utf8")); }
@@ -26,9 +26,9 @@ function preparePiConfig({ dir, appDir, baseUrl, model }) {
   mcp.mcpServers.fablecut = {
     command: process.execPath, args: [path.join(appDir, "mcp-server.js")],
     exposure: "direct", timeout: 2000,
-    // The legacy all-in-one tool remains available to other MCP clients, but
-    // Pi gets separate create / export / import / remove tools instead.
-    toolExposure: { fablecut_ai_queue: "hidden", fablecut_captions: "hidden" },
+    // The legacy all-in-one tools remain available to other MCP clients, but
+    // Pi gets explicit create / export and editor / headless tools instead.
+    toolExposure: { fablecut_ai_queue: "hidden", fablecut_captions: "hidden", fablecut_transcribe: "hidden" },
     description: "FableCut video editor and timeline tools, including transcription and captions.",
   };
   writeJson(mcpFile, mcp);

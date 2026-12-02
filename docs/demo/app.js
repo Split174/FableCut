@@ -1734,7 +1734,7 @@ async function checkProjectSync() {
 function listenSSE() {
   const es = new EventSource("/api/events");
   // Events may have been lost while a tab was disconnected or asleep.
-  es.addEventListener("open", () => checkProjectSync());
+  es.addEventListener("open", () => { checkProjectSync(); pollPendingJob(); });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) checkProjectSync(); });
   setInterval(() => { if (!document.hidden) checkProjectSync(); }, 5000);
   // Named events: "change" = project/media/library; "profiles" = encoding-profiles.json only
@@ -18710,8 +18710,31 @@ async function reportExportJob(id, body, force = false) {
   } catch { }
 }
 let skippedTicket = null, skippedTimer = 0;
+let pendingJobChecking = false;
+/** Recover tab jobs even when EventSource was blocked or disconnected. Claim
+ *  remains server-side and atomic, so polling and SSE cannot run a job twice. */
+async function pollPendingJob() {
+  if (pendingJobChecking) return;
+  pendingJobChecking = true;
+  try {
+    const res = await fetch("/api/export/job/pending", { cache: "no-store" });
+    if (!res.ok) return;
+    const { ticket } = await res.json();
+    if (ticket) await runExportJob(ticket);
+  } catch { /* the next poll or SSE event will retry */ }
+  finally { pendingJobChecking = false; }
+}
+function startJobRecovery() {
+  // A headless job page is already assigned a specific ticket in its URL.
+  if (new URLSearchParams(location.search).has("exportJob")) return;
+  setInterval(pollPendingJob, 2000);
+  pollPendingJob();
+}
 async function runExportJob(ticket) {
   if (!ticket?.id) return;
+  // A different project's tab must not claim and fail the right tab's job.
+  // Transcription is per media file and can run in any editor tab.
+  if (ticket.project && ticket.kind !== "transcribe" && ticket.project !== runtime.projectId) return;
   if (exportBusy()) {
     // a busy tab leaves it for another, but tries again when it is free (the server's claim
     // decides: a ticket another tab took, or one the agent cancelled, is refused)
@@ -21755,5 +21778,6 @@ try {
   if (side === "mixer" || side === "color" || side === "transcript" || side === "ai") setSideTab(side);
   if (localStorage.getItem(WS_KEY) === "color") setWorkspace("color");
 } catch { }
+startJobRecovery();
 connectServer().then(() => { loadLibraryFonts(); runExportJobFromUrl(); });
 requestAnimationFrame(loop);

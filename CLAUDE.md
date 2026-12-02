@@ -60,9 +60,10 @@ Every Claude Code session then has these tools:
 - `fablecut_music` — find openly licensed music and sound effects (Openverse), each with
   its licence, import one into the project, and list the credits the edit needs. See
   "Music" below.
-- `fablecut_transcribe` — turn speech into words with times (Whisper, in the browser),
-  read them on the timeline, find a phrase and cut it out. See "Transcripts and
-  text-based editing" below.
+- `fablecut_transcribe` — the original speech-to-text tool with `where:auto|tab|headless`.
+  The embedded Pi instead uses `fablecut_transcribe_in_editor` for ordinary requests
+  and `fablecut_transcribe_headless` only when explicitly asked. Both read timed
+  words, find phrases and can cut matches. See "Transcripts and text-based editing".
 - `fablecut_captions` — the original combined caption tool (create, export, import,
   remove); still available for existing MCP clients. See "Captions" below.
 - `fablecut_create_captions` — create timed caption clips from speech, including
@@ -824,7 +825,9 @@ FableCut turns the speech in a clip into **words with times**, so an edit can be
 read, searched and cut like text. Transcription runs **in the browser**: Whisper
 (OpenAI's speech model, through transformers.js) in a background worker of the
 editor tab. The library and the model are fetched from a CDN the first time and
-kept by the browser after that; the audio never leaves the machine.
+kept by the browser after that; audio is processed in that browser, not sent to
+the AI provider. If the editor is open on another computer, audio travels over the
+network from the FableCut server to that browser.
 
 | model | download | |
 |---|---|---|
@@ -873,12 +876,17 @@ In the editor, the **Transcript** tab beside the Inspector:
 - **Find words** marks every match, Enter steps through them, and **Cut N**
   extracts them all. **Copy** copies the text with its timecodes.
 
-**Agents** use `fablecut_transcribe`. It transcribes in an open editor tab, else in
-headless Chrome / Edge, whose profile is kept in `analysis/browser-profile/` so the
-model downloads once. When the request comes from AI Chat, leave `where` unset
-(`auto`) so the open editor is used; only request `headless` if the user explicitly
-wants it. If an automatic request finds neither a connected tab nor a server browser,
-it retries briefly while the tab reconnects. Ask the user to reload the editor URL
+**Agents** use `fablecut_transcribe_in_editor` for ordinary speech editing. It
+runs in the user's editor tab, which can pick up a pending job through HTTP polling
+or a replayed event even if SSE was disconnected. If neither a tab nor a headless
+browser is currently available, transcription remains pending for up to 20 seconds
+for a tab to claim it; then it fails with an instruction to reload the editor.
+Use `fablecut_transcribe_headless` only when the user explicitly requests server-side
+headless processing. Headless Chrome / Edge keeps its profile in
+`analysis/browser-profile/` so the model downloads once. Both focused tools accept
+the arguments below but do not have a `where` parameter. The original
+`fablecut_transcribe` remains available to other MCP clients with `where:auto|tab|headless`.
+The embedded Pi sees the focused tools instead. Ask the user to reload the editor URL
 they already use — `localhost` on the server is not the laptop's address. The Docker
 image does not include a headless browser, so the open tab is required by default:
 
@@ -2232,7 +2240,7 @@ progress and **Cancel**.
 
 **Clips** — `fablecut_clips {clips:[{from, to, name?, title?}], aspect?, captions?, reframe?, title?, export?}`
 turns a long video into short clips in one call: the clipper's job. The agent
-picks the parts (read the talk with `fablecut_transcribe` first: a tip, an
+picks the parts (read the talk with `fablecut_transcribe_in_editor` first: a tip, an
 answer, a story, each usually 20–60 s, starting and ending on a full sentence)
 as timeline seconds of the open sequence, up to 10 at a time, each 3–180 s.
 For each one, in order:
@@ -2264,7 +2272,7 @@ clip is opened. A version is kept first. Check a clip with
 `openSequence` and `fablecut_frame {time}`; its title and captions are
 ordinary text clips, restyled with `updateClip` inside `inSequence`.
 
-Recipes: **clips from a talk or podcast** — `fablecut_transcribe {}`, pick the
+Recipes: **clips from a talk or podcast** — `fablecut_transcribe_in_editor {}`, pick the
 3–5 parts that stand on their own, then `fablecut_clips {clips:[{from:43.2, to:88.0,
 name:"Tip 1 - comfort zone", title:"Start a little out of your comfort zone"}, …],
 export:"tiktok"}`; **vertical cut of a finished edit** — `fablecut_reframe {aspect:"9:16"}`,
@@ -2587,7 +2595,8 @@ obvious cuts were missed, raise it if motion is being misread as cuts.
   (409 if one is already running, or nothing can render it) · `GET /api/export/job?id=`
   → `{status: pending|running|done|failed|cancelled, progress 0–1, src, error}` ·
   `POST /api/export/job/cancel?id=`. The editor tab side: SSE event `export`
-  (a ticket), `GET /api/export/job/ticket?id=`, `POST /api/export/job/claim?id=`
+  (a ticket), `GET /api/export/job/pending` → `{ticket}` (or `{ticket:null}`) for
+  recovering a pending tab job when SSE is unavailable, `GET /api/export/job/ticket?id=`, `POST /api/export/job/claim?id=`
   (first tab wins, else 409), `POST /api/export/job/report?id=`
   `{progress} | {status:"done", src} | {status:"failed", error}` → `{cancel}`.
 - AI agent queue (see "AI chat"): `GET /api/ai-chat` → `{projectId, items, runner}` (runner
@@ -2649,7 +2658,7 @@ must be on PATH (or set `FABLECUT_PI_COMMAND`). Tool-calling support is required
 of the selected model. With no provider configured, external MCP agents can still
 claim queued requests.
 
-Ask Pi to transcribe speech and it can call `fablecut_transcribe`; ask for
+Ask Pi to transcribe speech and it calls `fablecut_transcribe_in_editor`; ask for
 subtitles and it calls `fablecut_create_captions` (`style:"pop"` for Word pop).
 Use `fablecut_export_captions` only for an explicitly requested SRT/VTT file.
 Pi's current turn is stopped after three consecutive identical failing tool calls,
@@ -2743,9 +2752,9 @@ listening; `fablecut_frame` only shows the picture, handy to check a cut won't l
 mid-gesture), and `fablecut_silence {clipIds:[<the take>], cut:true}`. Add
 `{op:"crossfade", ids:[…]}` on the new audio cuts if a breath clicks.
 
-**Cut an interview down by text**: lock the music lane, `fablecut_transcribe {clipIds:[<the interview>]}`
+**Cut an interview down by text**: lock the music lane, `fablecut_transcribe_in_editor {clipIds:[<the interview>]}`
 to read what was said (name the speech clips, or the music bed is transcribed too), decide what stays, then
-`fablecut_transcribe {clipIds:[<the interview>], find:["the sentence to drop", "and this one"], cut:true}`.
+`fablecut_transcribe_in_editor {clipIds:[<the interview>], find:["the sentence to drop", "and this one"], cut:true}`.
 Then `fablecut_silence {clipIds:[…], cut:true}` for the pauses that are left.
 
 **Caption a talking-head reel**: finish the cut first, then

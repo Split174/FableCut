@@ -26,7 +26,7 @@ test("real Pi retains conversation and edits through FableCut MCP", { skip: proc
       res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" });
       const send = (delta, finish = null) => res.write(`data: ${JSON.stringify({ id: "chatcmpl-test", object: "chat.completion.chunk", created: 1, model: "test-model", choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`);
       if (calls === 1 || calls === 3 || calls === 5) {
-        const name = calls === 1 ? "fablecut_get_project" : calls === 3 ? "fablecut_patch_project" : "fablecut_transcribe";
+        const name = calls === 1 ? "fablecut_get_project" : calls === 3 ? "fablecut_patch_project" : "fablecut_transcribe_in_editor";
         const tool = (p.tools || []).find((x) => x.function.name.includes(name));
         if (!tool) { send({ role: "assistant", content: `missing ${name}` }); send({}, "stop"); }
         else {

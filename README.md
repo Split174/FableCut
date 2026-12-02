@@ -153,12 +153,13 @@ big operation (cutting silences, snapping to the beat, reframing), and every
   the beats, snap every cut onto the nearest one, or re-cut a track so each
   shot lasts 1, 2, 4, 8 or 16 beats. Agents use `fablecut_beats`.
 - **Transcripts and text-based editing** — the **Transcript** tab turns speech
-  into words with times, in the browser (Whisper; the model downloads once and
-  the audio never leaves your machine). Click a word to go there, select words
+  into words with times, in the browser (Whisper; the model downloads once;
+  audio is processed in the editor browser, which may be on another computer). Click a word to go there, select words
   and press Delete to cut them, or find a phrase and cut every time it is said.
-  Agents use `fablecut_transcribe` to read an interview, find a line and cut it.
-  From AI Chat, keep the editor tab open at its usual address: automatic mode
-  uses that tab and briefly retries if its connection is reconnecting.
+  Agents use `fablecut_transcribe_in_editor` to read an interview, find a line
+  and cut it; the original `fablecut_transcribe` remains available to MCP clients.
+  From AI Chat, keep the editor tab open at its usual address: the tab can
+  pick up a transcription over HTTP even while its event stream is disconnected.
 - **Captions** — one click makes captions from the transcript, timed word by
   word: subtitle, karaoke, a highlighted word or big popping words, sized for
   the canvas. For **Word pop**, agents can call `fablecut_create_captions` with
@@ -509,7 +510,7 @@ Three equivalent control surfaces:
    `fablecut_get_project`, `fablecut_set_project`, `fablecut_patch_project`,
    `fablecut_import_media`, `fablecut_files`, `fablecut_analyze_reference`, `fablecut_frame`,
    `fablecut_encode_profiles`, `fablecut_normalize_audio`, `fablecut_auto_duck`,
-   `fablecut_denoise`, `fablecut_silence`, `fablecut_beats`, `fablecut_reframe`, `fablecut_highlights`, `fablecut_clips`, `fablecut_transcribe`, `fablecut_captions`, `fablecut_create_captions`, `fablecut_export_captions`, `fablecut_import_captions`, `fablecut_remove_captions`, `fablecut_export`, `fablecut_scopes`, `fablecut_track`.
+   `fablecut_denoise`, `fablecut_silence`, `fablecut_beats`, `fablecut_reframe`, `fablecut_highlights`, `fablecut_clips`, `fablecut_transcribe`, `fablecut_transcribe_in_editor`, `fablecut_transcribe_headless`, `fablecut_captions`, `fablecut_create_captions`, `fablecut_export_captions`, `fablecut_import_captions`, `fablecut_remove_captions`, `fablecut_export`, `fablecut_scopes`, `fablecut_track`.
 
    FableCut is also published on the **official MCP registry** as
    [`io.github.ronak-create/fablecut`](https://registry.modelcontextprotocol.io/v0/servers?search=fablecut)

@@ -137,6 +137,7 @@
       }
       return reply(toLocal(store.project));
     }
+    if (path === "/api/export/job/pending") return reply({ ticket: null });
     if (path === "/api/export/ffmpeg") return reply({ available: false });
     // transcripts made in the Transcript tab live as long as the page
     if (path === "/api/transcript") {

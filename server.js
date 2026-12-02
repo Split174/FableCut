@@ -1407,6 +1407,7 @@ const server = http.createServer(async (req, res) => {
     let got = false;
     try {
       got = action === "" && req.method === "GET" ? exportJobs.get(id)
+        : action === "/pending" && req.method === "GET" ? { ticket: exportJobs.pending() }
         : action === "/ticket" && req.method === "GET" ? exportJobs.ticket(id)
         : action === "/claim" && req.method === "POST" ? (exportJobs.claim(id) ? { ok: true } : undefined)
         : action === "/report" && req.method === "POST" ? exportJobs.report(id, JSON.parse((await readBody(req)).toString("utf8") || "{}"))
@@ -1751,6 +1752,10 @@ const server = http.createServer(async (req, res) => {
     });
     res.write("data: hello\n\n");
     sseClients.add(res);
+    // An event may have been emitted while this tab was disconnected. Replay
+    // the still-pending ticket; atomic claim ensures only one tab handles it.
+    const pending = exportJobs.pending();
+    if (pending) res.write(`event: export\ndata: ${JSON.stringify(pending)}\n\n`);
     // Keep idle editor connections alive through LAN proxies and NATs. SSE
     // comments are ignored by EventSource, but prevent idle timeouts.
     const heartbeat = setInterval(() => { if (!res.destroyed) res.write(": keepalive\n\n"); }, 15000);

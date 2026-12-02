@@ -18,7 +18,7 @@ function rig() {
   }
   const env = { state, runtime, project, document, EventSource,
     fetch: async () => ({ ok: true, json: async () => response }),
-    syncFromServer: async (force) => { calls.push(force); },
+    syncFromServer: async (force) => { calls.push(force); }, pollPendingJob() {},
     setInterval: (cb, ms) => { assert.equal(ms, 5000); timer = cb; },
   };
   const keys = Object.keys(env);

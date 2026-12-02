@@ -113,8 +113,10 @@ test("a transcribe request is checked before it reaches a tab", async (t) => {
   assert.match(model.body.error, /model must be/);
   assert.equal((await post(base, "/api/transcribe/request", { transcribe: { srcs: ["/media/a.wav"], language: "xx" } })).status, 400);
   const tab = await post(base, "/api/transcribe/request", { where: "tab", transcribe: { srcs: ["/media/a.wav"] } });
-  assert.equal(tab.status, 409);
-  assert.match(tab.body.error, /no editor tab is open/);
+  assert.equal(tab.status, 200);
+  assert.equal(tab.body.via, "tab");
+  assert.equal(tab.body.status, "pending", "a reconnecting tab can still claim the job");
+  await post(base, "/api/export/job/cancel?id=" + tab.body.id);
 });
 
 test("idle SSE connections stay alive and keep the editor registered", { timeout: 25000 }, async (t) => {
@@ -133,6 +135,49 @@ test("idle SSE connections stay alive and keep the editor registered", { timeout
   assert.equal(job.status, 200);
   assert.equal(job.body.via, "tab");
   await post(base, "/api/export/job/cancel?id=" + job.body.id);
+});
+
+test("a tab can discover and claim a transcription over HTTP when SSE is unavailable", async (t) => {
+  const { base } = await boot(t);
+  assert.deepEqual((await get(base, "/api/export/job/pending")).body, { ticket: null });
+  const created = await post(base, "/api/transcribe/request", { transcribe: { srcs: ["/media/a.wav"], language: "ru" } });
+  assert.equal(created.status, 200);
+  assert.equal(created.body.via, "tab");
+  const found = await get(base, "/api/export/job/pending");
+  assert.equal(found.body.ticket.id, created.body.id);
+  assert.equal(found.body.ticket.kind, "transcribe");
+  assert.deepEqual(found.body.ticket.transcribe.srcs, ["/media/a.wav"]);
+  assert.equal((await post(base, "/api/export/job/claim?id=" + created.body.id)).status, 200);
+  assert.deepEqual((await get(base, "/api/export/job/pending")).body, { ticket: null });
+  assert.equal((await post(base, "/api/export/job/claim?id=" + created.body.id)).status, 409, "claim remains atomic");
+  await post(base, "/api/export/job/cancel?id=" + created.body.id);
+});
+
+test("focused editor transcription queues without SSE and cannot accidentally request headless", { timeout: 15000 }, async (t) => {
+  const { dir, base, port } = await boot(t);
+  const mcp = startMcp(t, dir, { FABLECUT_PORT: String(port), FABLECUT_NO_AUTOSTART: "1" });
+  await mcp.request("initialize", { protocolVersion: "2025-11-25" });
+  const bad = await mcp.callTool("fablecut_transcribe_in_editor", { mediaIds: ["m_a"], where: "headless" });
+  assert.equal(bad.isError, true);
+  assert.match(bad.text, /unknown argument.*where/);
+  const pending = mcp.callTool("fablecut_transcribe_in_editor", { mediaIds: ["m_a"], language: "en" });
+  let ticket;
+  for (let i = 0; i < 80; i++) {
+    ticket = (await get(base, "/api/export/job/pending")).body.ticket;
+    if (ticket) break;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  assert.ok(ticket, "the tab can find the job without an SSE connection");
+  assert.equal(ticket.kind, "transcribe");
+  await post(base, "/api/export/job/claim?id=" + ticket.id);
+  await post(base, "/api/transcript?src=/media/a.wav", { model: "base", language: "en", duration: 10, words: WORDS });
+  await post(base, "/api/export/job/report?id=" + ticket.id, { status: "done", result: { done: [{ src: "/media/a.wav", words: 5 }], skipped: [], failed: [] } });
+  const result = await pending;
+  assert.equal(result.isError, false, result.text);
+  assert.match(result.text, /Transcribed 1 file/);
+  const headless = await mcp.callTool("fablecut_transcribe_headless", { mediaIds: ["m_a"], again: true });
+  assert.equal(headless.isError, true);
+  assert.match(headless.text, /headless .* was requested/i);
 });
 
 test("explicit headless without Chrome does not falsely say an open tab is missing", async (t) => {
@@ -156,7 +201,7 @@ test("automatic transcription tolerates a briefly reconnecting editor tab", { ti
   await mcp.request("initialize", { protocolVersion: "2025-11-25" });
   const pending = mcp.callTool("fablecut_transcribe", { mediaIds: ["m_a"], language: "en" });
   // Initially there is no SSE subscriber and no headless browser. Reconnect
-  // the editor before the bounded automatic-mode retry window expires.
+  // the editor before the pending tab job expires.
   await new Promise((resolve) => setTimeout(resolve, 750));
   const tab = fakeTab(t, base); await tab.connected();
   const ticket = await tab.next();
