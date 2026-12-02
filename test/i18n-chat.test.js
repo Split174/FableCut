@@ -34,6 +34,21 @@ test("Russian covers the agreed frame; the rest falls back to English", () => {
   assert.equal(I18n.t("settings.title"), "Settings");
 });
 
+test("chat renders separate escaped user and assistant bubbles", () => {
+  const msgs = { innerHTML: "", scrollHeight: 100, scrollTop: 0, clientHeight: 100, querySelectorAll: () => [] };
+  I18n.setLang("ru");
+  const ctl = AiChat.create({ els: { aiMsgs: msgs }, t: I18n.t, toast() {}, onQuick() {} });
+  ctl.render({ items: [{ id: "q1", message: "<script>alert(1)</script>", status: "done", result: "<b>готово</b>" }] });
+  assert.match(msgs.innerHTML, /class="ai-msg me"/);
+  assert.match(msgs.innerHTML, /class="ai-msg"/);
+  assert.match(msgs.innerHTML, /&lt;script&gt;/);
+  assert.match(msgs.innerHTML, /&lt;b&gt;готово&lt;\/b&gt;/);
+  assert.doesNotMatch(msgs.innerHTML, /<script>/);
+  ctl.render({ items: [{ id: "q2", message: "продолжай", status: "claimed" }], runner: { running: "q2", partial: "<текст>" } });
+  assert.match(msgs.innerHTML, /&lt;текст&gt;/, "streaming draft is escaped too");
+  I18n.setLang("en");
+});
+
 test("ai-chat renders the queue and posts with context", async () => {
   let posted = null, toast = "";
   const calls = [];

@@ -2418,6 +2418,10 @@ obvious cuts were missed, raise it if motion is being misread as cuts.
 ## REST API (alternative to file editing)
 
 - `GET  /api/project` — current project JSON
+- `GET  /api/project/revision` → `{revision, projectId}` — lightweight sync
+  probe used when SSE reconnects and every five seconds in a visible editor tab.
+  The editor reconciles when a revision or open project changes; it skips the
+  probe while a local save is pending or in flight.
 - `PUT  /api/project` — replace project JSON (body = full document).
   **Conflict-safe**: if the body's `revision` ≤ the revision currently on disk,
   the server rejects with **409** and returns `{"error":"…","revision":<current>}`.
@@ -2545,7 +2549,8 @@ obvious cuts were missed, raise it if motion is being misread as cuts.
   (first tab wins, else 409), `POST /api/export/job/report?id=`
   `{progress} | {status:"done", src} | {status:"failed", error}` → `{cancel}`.
 - AI agent queue (see "AI chat"): `GET /api/ai-chat` → `{items, runner}` (runner
-  reports `configured`, `model`, `running`, `progress`, `engine`) ·
+  reports `configured`, `model`, `running`, `progress`, `partial`, `engine`; `partial`
+  is the current Pi text stream, empty when idle) ·
   `POST /api/ai-chat {message, context?}` → `{item, items}` · `POST /api/ai-chat/claim {id, by?}`
   → `{item, items}` (409 when already taken) · `POST /api/ai-chat/answer {id, result?|error?}`
   → `{item, items}` · `POST /api/ai-chat/cancel {id}` → `{items}`. Every change is also
@@ -2559,8 +2564,11 @@ processes them in order using a persistent Pi session and FableCut's MCP tools.
 The worker sends the selected clip IDs and playhead as context. Pi retains the
 conversation and tool results across turns and server restarts, subject to Pi's
 normal context compaction; this is one shared conversation, not one per project.
-The UI reports the current tool and listens for SSE `ai-chat`; after a tool call
-it also gets `change` immediately instead of waiting solely on filesystem watches.
+The UI displays the user and assistant as separate chat messages, streams Pi's
+partial answer, and keeps quick actions collapsed. It reports the current tool and
+listens for SSE `ai-chat`; after a tool call it also gets `change` immediately.
+When SSE is missed or reconnects, a revision probe reconciles the timeline without
+forcing a reload over a pending local save.
 On restart, interrupted Pi requests are marked failed, not replayed: inspect the
 project before retrying because the tool may have completed before interruption.
 
@@ -2597,10 +2605,10 @@ another); edit the timeline with `fablecut_patch_project` (or any other tool), t
 watches the request move in the side tab. Cancelled-by-user requests disappear from
 `list`. Any MCP client watching the queue works: Pi, Claude Code, a plugin.
 
-No agent around? The tab also has **quick actions** that run locally, without any
-queue: cut silences (on the selection, via the Silence section), subtitles from the
-transcript, a vertical 9:16 copy of the sequence (reframed to follow the subject),
-split at the playhead, and Export. They call the editor’s own functions directly.
+No agent around? A collapsed **quick actions** section opens silence detection
+for the selection or the transcript/captions tab, creates a vertical 9:16 copy
+(reframed to follow the subject), splits at the playhead, or opens Export. The
+first two open the relevant controls; they do not automatically cut or caption.
 
 ## Recipes
 

@@ -3716,32 +3716,31 @@ body.file-drag::after {
   gap: 6px;
 }
 
-/* ── AI chat (side tab): the agent queue + quick local actions ── */
+/* ── AI chat: scrollable conversation with a fixed composer ── */
 .ai-page {
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
   padding: 10px;
-  overflow-y: auto;
+  gap: 8px;
+  overflow: hidden;
 }
-.ai-lede { font-size: 12px; }
-.ai-msgs { display: flex; flex-direction: column; gap: 6px; }
-.ai-msg { background: var(--panel-sub); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; font-size: 12px; white-space: pre-wrap; word-break: break-word; }
-.ai-msg.me { border-color: var(--accent); }
-.ai-msg .ai-meta { font-size: 11px; color: var(--dim); margin-top: 4px; }
-.ai-queue-wrap { display: flex; flex-direction: column; gap: 4px; }
-.ai-queue-head { font-size: 12px; font-weight: 600; }
-.ai-queue { list-style: none; display: flex; flex-direction: column; gap: 4px; }
-.ai-queue li { background: var(--well); border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px; font-size: 12px; display: flex; gap: 6px; align-items: baseline; }
-.ai-queue li .q-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.ai-queue li .q-st { color: var(--dim); font-size: 11px; white-space: nowrap; }
-.ai-queue li .q-cancel { flex: none; }
-.ai-queue-hint, .ai-quick-label { font-size: 11px; }
-.ai-quick { display: flex; flex-wrap: wrap; gap: 4px; }
-.ai-composer { display: flex; gap: 6px; align-items: flex-end; margin-top: auto; padding-top: 4px; }
-.ai-input { flex: 1; min-width: 0; background: var(--well); border: 1px solid var(--border); color: var(--text); border-radius: 6px; padding: 6px 8px; font: 12px/1.45 "Segoe UI", system-ui, sans-serif; resize: vertical; min-height: 34px; max-height: 120px; }
+.ai-runner { flex: none; font-size: 11px; overflow-wrap: anywhere; }
+.ai-msgs { flex: 1 1 0; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 4px 2px; }
+.ai-welcome { margin: auto; color: var(--dim); text-align: center; font-size: 12px; }
+.ai-msg { max-width: 90%; border: 1px solid var(--border); border-radius: 12px 12px 12px 3px; background: var(--panel-sub); padding: 8px 10px; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; align-self: flex-start; }
+.ai-msg.me { align-self: flex-end; background: #373174; border-color: #51479d; border-radius: 12px 12px 3px 12px; }
+.ai-msg.error { border-color: var(--danger); }
+.ai-msg .ai-author { font-size: 10px; color: var(--dim); font-weight: 600; margin-bottom: 3px; }
+.ai-msg.me .ai-author { color: #d3cbff; }
+.ai-msg .ai-meta { font-size: 11px; color: var(--dim); margin-top: 5px; }
+.ai-actions { flex: none; font-size: 11px; color: var(--dim); }
+.ai-actions summary { cursor: pointer; }
+.ai-quick { display: flex; flex-wrap: wrap; gap: 4px; padding-top: 6px; }
+.ai-composer { flex: none; display: flex; gap: 6px; align-items: flex-end; }
+.ai-input { flex: 1; min-width: 0; background: var(--well); border: 1px solid var(--border); color: var(--text); border-radius: 8px; padding: 8px; font: 12px/1.45 "Segoe UI", system-ui, sans-serif; resize: vertical; min-height: 40px; max-height: 120px; user-select: text; }
+.ai-input:focus { outline: none; border-color: var(--accent); }
 
 .tr-row {
   display: flex;

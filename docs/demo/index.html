@@ -217,24 +217,20 @@
       <div class="color-page hidden" id="colorPage"></div>
       <div class="tr-page hidden" id="transcriptPage"></div>
       <div class="ai-page hidden" id="aiPage">
-        <div class="ai-lede dim" data-i18n="ai.lede">Describe the edit in words. The built-in AI (or a connected MCP agent) performs it and the UI reloads live.</div>
-        <div class="ai-runner dim" id="aiRunner"></div>
-        <div class="ai-msgs" id="aiMsgs" aria-live="polite"></div>
-        <div class="ai-queue-wrap">
-          <div class="ai-queue-head"><span data-i18n="ai.queue.label">Agent queue</span> <span class="dim" id="aiQueueCount"></span></div>
-          <ul class="ai-queue" id="aiQueue"></ul>
-          <div class="dim ai-queue-hint" data-i18n="ai.queue.hint">Pending requests an agent can pick up. Cancel removes one before it is claimed.</div>
-        </div>
-        <div class="ai-quick-label dim" data-i18n="ai.quick">Quick actions (no agent needed)</div>
-        <div class="ai-quick">
-          <button type="button" class="btn tiny" id="aiQuickSilence" data-i18n="ai.quick.silence" data-i18n-title="ai.quick.silence.title" title="Find pauses in speech and cut them out (Inspector → Silence on the selected clip)">✂ Cut silences</button>
-          <button type="button" class="btn tiny" id="aiQuickCaptions" data-i18n="ai.quick.captions" data-i18n-title="ai.quick.captions.title" title="Add word-timed captions from the transcript">💬 Subtitles</button>
-          <button type="button" class="btn tiny" id="aiQuickVertical" data-i18n="ai.quick.vertical" data-i18n-title="ai.quick.vertical.title" title="New 9:16 sequence reframed to follow the subject">📱 Vertical 9:16</button>
-          <button type="button" class="btn tiny" id="aiQuickSplit" data-i18n="ai.quick.split" data-i18n-title="ai.quick.split.title" title="Split at playhead (S)">🔪 Split at playhead</button>
-          <button type="button" class="btn tiny" id="aiQuickExport" data-i18n="ai.quick.export" data-i18n-title="ai.quick.export.title" title="Open the export dialog">⬇ Export</button>
-        </div>
+        <div class="ai-runner dim" id="aiRunner" role="status"></div>
+        <div class="ai-msgs" id="aiMsgs" role="log" aria-live="polite" aria-relevant="additions text"></div>
+        <details class="ai-actions">
+          <summary data-i18n="ai.quick">Quick actions</summary>
+          <div class="ai-quick">
+            <button type="button" class="btn tiny" id="aiQuickSilence" data-i18n="ai.quick.silence" data-i18n-title="ai.quick.silence.title" title="Find silences on the selected clip">✂ Find silences</button>
+            <button type="button" class="btn tiny" id="aiQuickCaptions" data-i18n="ai.quick.captions" data-i18n-title="ai.quick.captions.title" title="Open the transcript and captions tab">💬 Open captions</button>
+            <button type="button" class="btn tiny" id="aiQuickVertical" data-i18n="ai.quick.vertical" data-i18n-title="ai.quick.vertical.title" title="New 9:16 sequence reframed to follow the subject">📱 Vertical 9:16</button>
+            <button type="button" class="btn tiny" id="aiQuickSplit" data-i18n="ai.quick.split" data-i18n-title="ai.quick.split.title" title="Split at playhead (S)">🔪 Split at playhead</button>
+            <button type="button" class="btn tiny" id="aiQuickExport" data-i18n="ai.quick.export" data-i18n-title="ai.quick.export.title" title="Open the export dialog">⬇ Export</button>
+          </div>
+        </details>
         <div class="ai-composer">
-          <textarea id="aiInput" class="ai-input" rows="2" data-i18n-ph="ai.placeholder" placeholder="e.g. cut the silences, add subtitles, make a 9:16 version…" aria-label="Ask the agent"></textarea>
+          <textarea id="aiInput" class="ai-input" rows="2" data-i18n-ph="ai.placeholder" data-i18n-aria="ai.input.aria" placeholder="e.g. cut the silences, add subtitles, make a 9:16 version…" aria-label="Message to the agent"></textarea>
           <button type="button" class="btn primary" id="aiSend" data-i18n="ai.send">Send</button>
         </div>
       </div>

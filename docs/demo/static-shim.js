@@ -126,6 +126,7 @@
     if (path.indexOf("/api/") === -1) return nativeFetch(input, init);
     var method = ((init && init.method) || (input && input.method) || "GET").toUpperCase();
 
+    if (path === "/api/project/revision") return reply({ revision: store.project.revision || 0, projectId: null });
     if (path === "/api/project") {
       if (method === "PUT") {
         try {

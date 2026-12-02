@@ -826,7 +826,7 @@ const els = {
   vuMeter: $("vuMeter"),
   sideTabs: $("sideTabs"),
   mixer: $("mixer"), colorPage: $("colorPage"), transcriptPage: $("transcriptPage"), aiPage: $("aiPage"),
-  aiMsgs: $("aiMsgs"), aiQueue: $("aiQueue"), aiQueueCount: $("aiQueueCount"), aiRunner: $("aiRunner"),
+  aiMsgs: $("aiMsgs"), aiRunner: $("aiRunner"),
   aiInput: $("aiInput"), aiSend: $("aiSend"),
   aiQuickSilence: $("aiQuickSilence"), aiQuickCaptions: $("aiQuickCaptions"),
   aiQuickVertical: $("aiQuickVertical"), aiQuickSplit: $("aiQuickSplit"), aiQuickExport: $("aiQuickExport"),
@@ -1615,9 +1615,10 @@ function scheduleSave() {
   runtime.saveTimer = setTimeout(() => { runtime.saveTimer = null; runtime.saving = saveNow(); }, 400);
 }
 async function saveNow() {
+  runtime.saveInProgress = (runtime.saveInProgress || 0) + 1;
   project.revision++;
-  const body = JSON.stringify(projectJSON(), null, 2);
   try {
+    const body = JSON.stringify(projectJSON(), null, 2);
     const headers = { "Content-Type": "application/json" };
     if (runtime.projectId) headers["X-FableCut-Project"] = runtime.projectId;   // the project this edit belongs to
     const res = await fetch("/api/project", { method: "PUT", headers, body });
@@ -1631,6 +1632,7 @@ async function saveNow() {
     runtime.saveFailed = !res.ok;
     return res.ok;
   } catch { runtime.saveFailed = true; return false; }
+  finally { runtime.saveInProgress--; }
 }
 /** Write a pending edit now (and wait for one in flight), e.g. before switching projects.
  *  False when that save did not land. */
@@ -1713,8 +1715,28 @@ function projectJSONHere() {
   }
   return out;
 }
+let projectSyncProbe = false;
+/** Reconcile even if an SSE event was missed (sleeping tab, proxy or reconnect).
+ *  Do not race a local save: its conflict handler will reconcile when it finishes. */
+async function checkProjectSync() {
+  if (!state.connected || projectSyncProbe || runtime.saveTimer || runtime.saveInProgress) return;
+  projectSyncProbe = true;
+  try {
+    const res = await fetch("/api/project/revision", { cache: "no-store" });
+    if (!res.ok) return;
+    const current = await res.json();
+    if (runtime.saveTimer || runtime.saveInProgress) return;
+    const switched = !!(current.projectId && runtime.projectId && current.projectId !== runtime.projectId);
+    if (switched || (current.revision || 0) !== (project.revision || 0)) await syncFromServer(switched);
+  } catch { /* retry on the next probe or SSE event */ }
+  finally { projectSyncProbe = false; }
+}
 function listenSSE() {
   const es = new EventSource("/api/events");
+  // Events may have been lost while a tab was disconnected or asleep.
+  es.addEventListener("open", () => checkProjectSync());
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) checkProjectSync(); });
+  setInterval(() => { if (!document.hidden) checkProjectSync(); }, 5000);
   // Named events: "change" = project/media/library; "profiles" = encoding-profiles.json only
   es.addEventListener("change", () => { noteActivity(); syncFromServer(); scheduleOfflineCheck(); });
   es.addEventListener("proxy", (e) => onProxyEvent(e.data));
@@ -10105,8 +10127,8 @@ async function aiQuickAction(name) {
     } else if (name === "vertical") {
       setSideTab("ai");
       toast(t("ai.note.vertical"));
-      newSequence({ name: (project.name || "Sequence") + " 9:16", from: "open", width: 720, height: 1280 });
-      reframeClips(null, { follow: true });
+      if (newSequence({ name: (project.name || "Sequence") + " 9:16", from: "open", width: 720, height: 1280 }))
+        reframeClips(null, { follow: true });
     } else if (name === "split") { splitAtPlayhead(); toast(t("ai.note.split")); }
     else if (name === "export") openExportSetup();
   } catch (e) { toast(String(e.message || e)); }

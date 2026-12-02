@@ -1,22 +1,6 @@
-/* FableCut AI chat — a side tab where the user asks for an edit in words and a
-   connected agent performs it. Zero dependencies, plain script (global
-   `FableCutAiChat`), like every other shared module.
-
-   Two paths, deliberately split:
-
-   1. AGENT QUEUE (needs an agent). The message + a compact timeline context go
-      to POST /api/ai-chat. Any MCP client (Pi, Claude Code, a plugin) claims
-      the request via the fablecut_ai_queue tool and posts the result back;
-      the tab polls GET /api/ai-chat and renders answers. This is how «монтаж
-      с помощью ИИ» works: the agent drives the real edit ops, the UI reloads.
-   2. QUICK ACTIONS (no agent). Buttons that call the editor's own functions
-      directly: silence cutting, captions, a vertical reframe copy, split,
-      export. They always work, queue or no queue.
-
-   Wiring (in app.js): els gains aiPage/aiMsgs/aiQueue/aiQueueCount/aiInput/
-   aiSend/aiQuick*; setSideTab() knows "ai"; boot calls FableCutAiChat.init().
-   The module never touches project state except through the callbacks the
-   editor passes to init(). */
+/* AI side-tab conversation. Messages are sent through the agent queue, but
+   shown as user and assistant bubbles. The editor owns project state; this
+   module receives only the callbacks it needs for quick actions and context. */
 (function (root, factory) {
   const api = factory();
   if (typeof module === "object" && module.exports) module.exports = api;
@@ -34,7 +18,7 @@
 
   function create(deps) {
     const { els, t, toast, onQuick } = deps;
-    let timer = null, lastSig = "";
+    let timer = null, lastSig = "", sequence = 0, sending = false;
 
     async function api(path, body) {
       const r = await fetch(path, body === undefined ? {} : {
@@ -47,8 +31,8 @@
     }
 
     function render(state) {
-      const msgs = els.aiMsgs, q = els.aiQueue;
-      if (!msgs || !q) return;
+      const msgs = els.aiMsgs;
+      if (!msgs) return;
       if (els.aiRunner) {
         const r = state.runner;
         els.aiRunner.textContent = r && r.configured
@@ -56,48 +40,56 @@
           : t("ai.runner.off");
       }
       const items = Array.isArray(state.items) ? state.items : [];
-      const sig = JSON.stringify(items.map((x) => [x.id, x.status, x.result || x.error || "", x.claimedBy || ""]));
+      const sig = JSON.stringify([items.map((x) => [x.id, x.message, x.status, x.result, x.error, x.claimedBy]), state.runner?.running, state.runner?.partial, t("ai.you"), t("ai.waiting")]);
       if (sig === lastSig) return;
       lastSig = sig;
-      msgs.innerHTML = items.slice(-20).map((x) => {
-        const st = x.status === "done" ? `<div class="ai-meta">${esc(t("ai.done"))}${x.claimedBy ? " · " + esc(x.claimedBy) : ""}</div>`
-          : x.status === "failed" ? `<div class="ai-meta">${esc(t("ai.failed"))}: ${esc(x.error || "")}</div>`
-          : x.status === "claimed" ? `<div class="ai-meta">${esc(t("ai.claimed"))} ${esc(x.claimedBy || "…")}</div>`
-          : `<div class="ai-meta">${esc(t("ai.waiting"))}</div>`;
-        const body = x.status === "done" && x.result ? `<div>${esc(x.result)}</div>` : "";
-        return `<div class="ai-msg">${esc(x.message)}${body}${st}</div>`;
-      }).join("");
-      const pend = items.filter((x) => x.status === "queued" || x.status === "claimed");
-      els.aiQueueCount.textContent = pend.length ? `(${pend.length})` : "";
-      q.innerHTML = pend.length ? pend.map((x) =>
-        `<li><span class="q-text">${esc(x.message)}</span>` +
-        `<span class="q-st">${esc(x.status === "claimed" ? (t("ai.claimed") + " " + (x.claimedBy || "…")) : t("ai.waiting"))}</span>` +
-        (x.status === "queued" ? `<button type="button" class="btn tiny q-cancel" data-cancel="${esc(x.id)}">${esc(t("ai.cancel"))}</button>` : "") +
-        `</li>`).join("")
-        : `<li><span class="q-text dim">${esc(t("ai.empty"))}</span></li>`;
-      for (const b of q.querySelectorAll("[data-cancel]"))
+      const atBottom = msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight < 60;
+      msgs.innerHTML = items.length ? items.map((x) => {
+        const cancel = x.status === "queued" ? `<div class="ai-meta"><button type="button" class="btn tiny" data-cancel="${esc(x.id)}">${esc(t("ai.cancel"))}</button></div>` : "";
+        const user = `<div class="ai-msg me"><div class="ai-author">${esc(t("ai.you"))}</div>${esc(x.message)}${cancel}</div>`;
+        const assistant = esc(!x.claimedBy || x.claimedBy === "pi" ? "Pi" : x.claimedBy);
+        let answer = "";
+        if (x.status === "done") answer = `<div class="ai-msg"><div class="ai-author">${assistant}</div>${esc(x.result || "")}</div>`;
+        else if (x.status === "failed") answer = `<div class="ai-msg error"><div class="ai-author">${assistant} · ${esc(t("ai.failed"))}</div>${esc(x.error || "")}</div>`;
+        else {
+          const draft = state.runner?.running === x.id ? state.runner.partial : "";
+          answer = `<div class="ai-msg"><div class="ai-author">${assistant}</div>${draft ? esc(draft) : `<span class="dim">${esc(x.status === "claimed" ? t("ai.thinking") : t("ai.waiting"))}</span>`}</div>`;
+        }
+        return user + answer;
+      }).join("") : `<div class="ai-welcome">${esc(t("ai.lede"))}</div>`;
+      for (const b of msgs.querySelectorAll("[data-cancel]"))
         b.addEventListener("click", () => cancel(b.dataset.cancel));
+      if (atBottom) msgs.scrollTop = msgs.scrollHeight;
     }
 
     async function refresh() {
-      try { render(await api("/api/ai-chat")); }
-      catch { /* offline: the queue keeps its last paint */ }
+      const current = ++sequence;
+      try {
+        const state = await api("/api/ai-chat");
+        if (current === sequence) render(state);
+      } catch { /* offline: the chat keeps its last paint */ }
     }
 
     async function send() {
+      if (sending) return;
       const text = (els.aiInput.value || "").trim();
       if (!text) { toast(t("ai.toast.empty")); return; }
+      sending = true; els.aiSend.disabled = true;
       try {
         const ctx = deps.context ? deps.context() : null;
-        render(await api("/api/ai-chat", { message: text, context: ctx }));
-        els.aiInput.value = "";
-        toast(t("ai.toast.sent"));
+        const state = await api("/api/ai-chat", { message: text, context: ctx });
+        ++sequence;
+        render(state);
+        if ((els.aiInput.value || "").trim() === text) els.aiInput.value = "";
+        els.aiMsgs.scrollTop = els.aiMsgs.scrollHeight;
+        refresh(); // a fast agent may already have answered
       } catch (e) { toast(t("ai.toast.offline")); }
+      finally { sending = false; els.aiSend.disabled = false; }
     }
 
     async function cancel(id) {
-      try { render(await api("/api/ai-chat/cancel", { id })); }
-      catch { /* already claimed or offline */ }
+      try { await api("/api/ai-chat/cancel", { id }); await refresh(); }
+      catch { await refresh(); } // already claimed or offline
     }
 
     function start() {

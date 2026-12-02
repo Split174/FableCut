@@ -754,6 +754,15 @@ const server = http.createServer(async (req, res) => {
   // never serve dotfiles/dot-directories (.git, .gitignore, …)
   if (p.split(/[\\/]/).some((seg) => seg.startsWith("."))) { res.writeHead(403); res.end(); return; }
 
+  /* Cheap revision probe for reconnects and missed SSE events. */
+  if (p === "/api/project/revision" && req.method === "GET") {
+    try {
+      const doc = JSON.parse(fs.readFileSync(PROJECT_FILE, "utf8").replace(/^\uFEFF/, ""));
+      sendJSON(res, 200, { revision: doc.revision || 0, projectId: projects.peekActive() || null });
+    } catch (e) { sendJSON(res, 500, { error: String(e.message || e) }); }
+    return;
+  }
+
   /* API: project */
   if (p === "/api/project" && req.method === "GET") {
     // strip UTF-8 BOM some editors/PowerShell prepend, which breaks JSON.parse

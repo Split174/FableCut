@@ -44,7 +44,7 @@ function createPiRunner({ aiQueue, dataDir, appDir, broadcast, port, rpcFactory 
   const dir = env.FABLECUT_PI_DIR || path.join(dataDir, "pi");
   const provider = env.FABLECUT_PI_PROVIDER || "fablecut-openai";
   const model = env.FABLECUT_PI_MODEL || env.FABLECUT_AI_MODEL || DEFAULT_MODEL;
-  let rpc = null, draining = null, running = null, progress = null;
+  let rpc = null, draining = null, running = null, progress = null, partial = "", streamTimer = null;
   const configured = () => !!(env.FABLECUT_PI_PROVIDER || (env.OPENAI_BASE_URL && env.OPENAI_API_KEY));
   function notify(action, id) { broadcast("ai-chat", JSON.stringify({ action, id })); }
   function getRpc() {
@@ -59,7 +59,17 @@ function createPiRunner({ aiQueue, dataDir, appDir, broadcast, port, rpcFactory 
         "--model", model, "--append-system-prompt", INSTRUCTIONS],
       onEvent(e) {
         if (!running) return;
-        if (e.type === "tool_execution_start") {
+        if (e.type === "message_update" && e.assistantMessageEvent) {
+          const update = e.assistantMessageEvent;
+          if (update.type === "text_start") partial = "";
+          else if (update.type === "text_delta") partial = (partial + String(update.delta || "")).slice(0, 8000);
+          else return;
+          // Avoid one fetch per token in every open browser tab.
+          if (!streamTimer) streamTimer = setTimeout(() => {
+            streamTimer = null;
+            if (running) notify("progress", running);
+          }, 250);
+        } else if (e.type === "tool_execution_start") {
           progress = `Инструмент: ${String(e.toolName || "MCP").slice(0, 100)}`;
           notify("progress", running);
         } else if (e.type === "tool_execution_end") {
@@ -74,7 +84,7 @@ function createPiRunner({ aiQueue, dataDir, appDir, broadcast, port, rpcFactory 
     return rpc;
   }
   async function runOnce(item) {
-    aiQueue.claim(item.id, "pi"); running = item.id; progress = "Pi обрабатывает запрос"; notify("claim", item.id);
+    aiQueue.claim(item.id, "pi"); running = item.id; partial = ""; progress = "Pi обрабатывает запрос"; notify("claim", item.id);
     try {
       const c = item.context || {};
       const selection = Array.isArray(c.selectedClipIds) ? c.selectedClipIds.filter((x) => typeof x === "string").slice(0, 100) : [];
@@ -85,7 +95,10 @@ function createPiRunner({ aiQueue, dataDir, appDir, broadcast, port, rpcFactory 
       let message = String(e.message || e);
       if (env.OPENAI_API_KEY) message = message.split(env.OPENAI_API_KEY).join("[redacted]");
       aiQueue.answer(item.id, { error: message.slice(0, 1000) });
-    } finally { running = null; progress = null; notify("answer", item.id); }
+    } finally {
+      if (streamTimer) { clearTimeout(streamTimer); streamTimer = null; }
+      running = null; progress = null; partial = ""; notify("answer", item.id);
+    }
   }
   function drain() {
     if (!configured()) return Promise.resolve();
@@ -99,8 +112,8 @@ function createPiRunner({ aiQueue, dataDir, appDir, broadcast, port, rpcFactory 
     })().finally(() => { draining = null; });
     return draining;
   }
-  function status() { return { configured: configured(), model, running, progress, engine: "pi" }; }
-  function close() { rpc?.close(); rpc = null; }
+  function status() { return { configured: configured(), model, running, progress, partial, engine: "pi" }; }
+  function close() { if (streamTimer) clearTimeout(streamTimer); streamTimer = null; rpc?.close(); rpc = null; }
   return { drain, status, close };
 }
 module.exports = { createPiRunner, preparePiConfig, DEFAULT_MODEL };

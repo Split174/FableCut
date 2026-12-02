@@ -33,6 +33,26 @@ test("Pi worker processes queued chat turns in one RPC session and reports tool 
   assert.doesNotMatch(fs.readFileSync(path.join(dir, "pi", "models.json"), "utf8"), /test-key/);
 });
 
+test("Pi worker exposes streamed text while a turn is running", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fablecut-pistream-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const aiQueue = createAiQueue({ file: path.join(dir, "queue.json") });
+  let onEvent, finish;
+  const runner = createPiRunner({ aiQueue, dataDir: dir, appDir: "/app", port: 7777,
+    env: { OPENAI_BASE_URL: "https://example.test/v1", OPENAI_API_KEY: "test" }, broadcast() {},
+    rpcFactory: (opts) => { onEvent = opts.onEvent; return { prompt: () => new Promise((resolve) => { finish = resolve; }), close() {} }; } });
+  t.after(() => runner.close());
+  const item = aiQueue.push("привет", null).item;
+  const done = runner.drain();
+  onEvent({ type: "message_update", assistantMessageEvent: { type: "text_start" } });
+  onEvent({ type: "message_update", assistantMessageEvent: { type: "text_delta", delta: "Привет" } });
+  assert.equal(runner.status().running, item.id);
+  assert.equal(runner.status().partial, "Привет");
+  finish("Привет!"); await done;
+  assert.equal(aiQueue.list()[0].result, "Привет!");
+  assert.equal(runner.status().partial, "");
+});
+
 test("Pi configuration preserves user extensions and other providers", (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fablecut-picfg-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

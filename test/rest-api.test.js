@@ -23,6 +23,16 @@ const boot = async (t, project) => {
   return { dir, base };
 };
 
+test("GET /api/project/revision reports the on-disk revision", async (t) => {
+  const { base } = await boot(t);
+  const res = await fetch(base + "/api/project/revision");
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("cache-control"), "no-store");
+  const body = await res.json();
+  assert.equal(body.revision, 1);
+  assert.ok(Object.hasOwn(body, "projectId"));
+});
+
 test("GET /api/project serves the document on disk", async (t) => {
   const { base } = await boot(t);
   const res = await fetch(base + "/api/project");
