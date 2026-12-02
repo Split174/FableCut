@@ -85,7 +85,8 @@ about 150 ms. A human and an agent can work the same timeline at once.
   replaced. Agents use the `updateMedia`, `setCollection`, `removeCollection`,
   `relinkMedia` and `replaceMedia` patch ops.
 - Proxies: light H.264 copies of heavy footage played while editing; export,
-  scopes and frame grabs always use the originals. Agents use `fablecut_proxy`.
+  scopes and frame grabs always use the originals. Preview loads only active
+  and nearby A/V clips; audio stems still use the originals. Agents use `fablecut_proxy`.
 - Files on disk: agents list the real folders in media/, make folders, move and
   rename files (every project's media entries follow) and trash what isn't
   needed into a restorable media/.trash/ with `fablecut_files`; nothing is deleted.

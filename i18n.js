@@ -94,6 +94,7 @@
     "side.ai.title": "Ask an AI agent to edit: the request waits in a queue until an agent picks it up",
     "inspector.empty": "Select a clip to edit its<br>transform, effects & audio.",
 
+    "preview.playback.error": "A media clip could not play. Check the connection and file format; details are in the browser console.",
     "ai.title": "AI Chat",
     "ai.lede": "Describe the edit in words. The built-in AI (or a connected MCP agent) performs it and the UI reloads live.",
     "ai.runner.on": "Built-in AI: on",
@@ -209,6 +210,7 @@
     "side.ai.title": "Попросить ИИ-агента смонтировать: запрос ждёт в очереди, пока агент его не заберёт",
     "inspector.empty": "Выберите клип, чтобы править<br>трансформ, эффекты и аудио.",
 
+    "preview.playback.error": "Не удалось воспроизвести медиа. Проверьте сеть и формат файла; подробности — в консоли браузера.",
     "ai.title": "ИИ-чат",
     "ai.lede": "Опишите монтаж словами. Встроенный ИИ (или подключённый MCP-агент) выполнит его — интерфейс обновится вживую.",
     "ai.runner.on": "Встроенный ИИ: вкл",

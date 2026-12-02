@@ -175,7 +175,7 @@ big operation (cutting silences, snapping to the beat, reframing), and every
 - **Interface language** — EN / RU switch in the top bar and Settings (`i18n.js`; top bar, settings and the media bin translated so far)
 - **Docker** — `Dockerfile` (node:22-slim + ffmpeg + Pi) + `docker-compose.yml` on the same port 7777, data in a named volume
 - **Workflows** — save a routine you want repeated (a podcast clean-up, the weekly reel) as plain-language steps plus the tool calls that did them, in `library/workflows/`; an agent lists them and follows one on the next project, fitting each step to the new footage (`fablecut_workflows`)
-- **Proxies** — light, frame-accurate H.264 copies of 4K / HEVC / ProRes footage made in the background (ffmpeg); edit on the proxy with the monitor's **Proxy** button, export always renders the originals
+- **Proxies** — light, frame-accurate H.264 copies of 4K / HEVC / ProRes footage made in the background (ffmpeg); edit on the proxy with the monitor's **Proxy** button, export always renders the originals. Preview loads only active and nearby cuts rather than a player for every clip; audio stems still use the originals.
 - **Import from URL** — **+ URL** downloads an HTTPS video/audio/image into
   `./media/` (same-origin after import). Remote SVG is refused. Agents use
   `fablecut_import_media` with an `https://` path. The URL is not kept as

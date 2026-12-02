@@ -1842,6 +1842,16 @@ mode), `fablecut_scopes`, tracking and every other measurement — the
 players switch to the original files for the render and back afterwards. A
 proxy only changes how smoothly the preview runs, never the result.
 
+During interactive preview, only active clips and the next two starts per
+track are loaded ahead; recent players are released as playback moves on.
+This avoids opening a decoder and network request for every cut in a long
+edit. Audio stems still read their original source, even when video proxies
+are on. Export and frame/track jobs retain their existing player preparation
+and the same compositor path. If a browser rejects playback, the editor shows
+a notice and logs the clip id and media state (not the file URL) in the browser
+console; temporary `AbortError`s caused by pausing or releasing a player are
+not reported.
+
 - Right-click a video in the bin → **Create proxy (540p)** / **(720p)**;
   right-click the **Project** tab → **Create proxies for N videos**. ffmpeg
   makes them on the server one at a time in the background; the bin shows

@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Long-cut preview:** do not open media players for every clip in a long edit. Keep active and the nearest upcoming A/V clips, release finished players and their downloads, and show a notice for non-transient browser playback errors. Export and frame/track jobs retain their existing player preparation.
 - **Caption creation vs export:** Pi now uses separate tools to create captions, export/import subtitle files, and remove captions. Creating Word pop cannot accidentally trigger SRT export. Three consecutive identical failed tool calls stop the Pi turn, deduplicate its error and leave the reason visible; changing arguments or a successful tool call permits a retry.
 - **Word pop and chat errors:** accept `word-pop`, `word pop` and `word_pop` as aliases for the captions style `pop`. Failed Pi tool calls now expose bounded, redacted error details in the chat even if the model gives a generic response; prior messages are not changed.
 - **Transcription from chat:** keep idle editor SSE connections alive and briefly retry automatic routing during a reconnect. An explicitly requested but unavailable headless browser no longer incorrectly reports that no editor tab is open; Pi is instructed to prefer the existing tab and not tell LAN users to open server-side localhost.

@@ -8479,7 +8479,12 @@ function getClipEl(c) {
 }
 function releaseClipEl(id) {
   const el = runtime.clipEls.get(id);
-  if (el) { try { el.pause(); el.src = ""; } catch { } runtime.clipEls.delete(id); }
+  if (el) {
+    // Stop pending downloads and decoder work as well as playback. Setting
+    // src="" can start a request for the document URL in some browsers.
+    try { el.pause(); el.removeAttribute("src"); el.load(); } catch { }
+    runtime.clipEls.delete(id);
+  }
   const chain = runtime.clipGain.get(id);
   if (chain) {
     disposeClipChain(chain);
@@ -11337,6 +11342,25 @@ function activeAt(c, t) { return t >= c.start && t < clipEnd(c); }
    async, so the first painted frame(s) of a hard cut often show media t≈0 (or a
    stale frame) until `seeked`. Frame-step hides it because pause seeks settle. */
 const VIDEO_PREFETCH_SEC = 0.85;
+// Keep a just-finished player briefly for smooth boundary scrubs, then free
+// its decoder and network request instead of holding every cut in the edit.
+const PREVIEW_RETAIN_SEC = 0.5;
+const previewLaneKey = (c) => `${c._comp || ""}|${c.kind}|${c.track}`;
+let lastPreviewWarningAt = -Infinity;
+function reportPreviewPlaybackError(c, el, err) {
+  // Releasing / pausing a player normally rejects a pending play() with
+  // AbortError. Only report a real failure for the clip still being played.
+  if (!state.playing || state.exporting || state.rendering || runtime.forceOriginals ||
+      err?.name === "AbortError" || runtime.clipEls.get(c.id) !== el || !activeAt(c, state.time) || el._fcPlayWarned) return;
+  el._fcPlayWarned = true;
+  console.warn("[FableCut preview] Media playback failed", { clipId: c.id, kind: c.kind,
+    error: err?.name || "Error", readyState: el.readyState, networkState: el.networkState });
+  const now = performance.now();
+  if (now - lastPreviewWarningAt > 10000) {
+    lastPreviewWarningAt = now;
+    toast(t("preview.playback.error"));
+  }
+}
 
 function syncMedia() {
   const t = state.time;
@@ -11347,10 +11371,42 @@ function syncMedia() {
   const reversing = state.playing && rate < 0;
   // Timeline lookahead grows with preview rate so wall-clock budget stays ≈VIDEO_PREFETCH_SEC.
   const prefetchTl = VIDEO_PREFETCH_SEC * Math.max(rate, 1);
-  for (const c of mediaClips()) {
+  const clips = mediaClips();
+  // Export, frame sampling and held agent jobs own their players and keep the
+  // original scheduling; limit resources only for interactive preview.
+  const preview = !state.exporting && !state.rendering && !runtime.forceOriginals && !runtime.jobHold;
+  const next = new Map();
+  if (preview && state.playing && !reversing) {
+    for (const c of clips) {
+      if ((c.kind !== "video" && c.kind !== "audio") || !clipRenders(c)) continue;
+      if (c.start <= t || c.start - t > prefetchTl) continue;
+      const lane = previewLaneKey(c), starts = next.get(lane) || [];
+      if (!starts.includes(c.start)) {
+        starts.push(c.start); starts.sort((a, b) => a - b);
+        if (starts.length > 2) starts.pop();
+        next.set(lane, starts);
+      }
+    }
+  }
+  for (const c of clips) {
     if (c.kind === "text" || c.kind === "image" || c.kind === "svg" || c.kind === "adjust") continue;
-    const el = getClipEl(c); if (!el) continue;
     const enabled = clipRenders(c);
+    if (preview) {
+      const active = enabled && activeAt(c, t);
+      const upcoming = enabled && next.get(previewLaneKey(c))?.includes(c.start) && c.start > t;
+      if (!active && !upcoming) {
+        const existing = runtime.clipEls.get(c.id);
+        if (existing) {
+          const recent = state.playing && enabled && c.start <= t && clipEnd(c) > t - PREVIEW_RETAIN_SEC * Math.max(Math.abs(rate), 1);
+          if (recent || state.selId === c.id) {
+            if (!existing.paused) existing.pause();
+            muteClipChain(runtime.clipGain.get(c.id));
+          } else releaseClipEl(c.id);
+        }
+        continue;
+      }
+    }
+    const el = getClipEl(c); if (!el) continue;
     const mt = mediaTimeAt(c, t);
     if (state.playing && !reversing && enabled && activeAt(c, t)) {
       // Only the active-under-playhead branch needs the full evaluated props
@@ -11360,7 +11416,7 @@ function syncMedia() {
       const sp = clamp(+p.speed || 1, 0.1, 8);
       const eff = clamp(sp * playRate(), 0.0625, 16); // preview speed rides on top of clip speed
       if (el.playbackRate !== eff) { try { el.playbackRate = eff; } catch {} }
-      if (el.paused) el.play().catch(() => {});
+      if (el.paused) el.play().then(() => { el._fcPlayWarned = false; }).catch((err) => reportPreviewPlaybackError(c, el, err));
       if (Math.abs(el.currentTime - mt) > 0.25 * eff) { try { el.currentTime = mt; } catch {} }
       const chain = runtime.clipGain.get(c.id);
       if (chain?.vol) driveClipChain(chain, c, p, t);
@@ -11373,9 +11429,8 @@ function syncMedia() {
       if ((!state.playing || reversing) && enabled && c.kind === "video" && activeAt(c, t) &&
           Math.abs(el.currentTime - mt) > 0.04 && !(reversing && el.seeking)) {
         try { el.currentTime = mt; } catch {}
-      } else if (state.playing && !reversing && enabled && c.kind === "video") {
-        // Approach a cut: park decode head on this clip's In so the first
-        // drawn frame after activeAt flips is already the correct picture.
+      } else if (state.playing && !reversing && enabled && (c.kind === "video" || (preview && c.kind === "audio"))) {
+        // Approach a cut: park video and (in preview) audio at the source In.
         const until = c.start - t;
         if (until > 0 && until <= prefetchTl && !el.seeking) {
           const inMt = mediaTimeAt(c, c.start);
