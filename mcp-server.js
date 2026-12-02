@@ -137,6 +137,24 @@ function ffprobeDuration(file) {
 }
 const uid = () => Math.random().toString(36).slice(2, 9);
 
+const CAPTION_STYLE_SCHEMA = { type: "string", enum: ["subtitle", "karaoke", "highlight", "pop", "word-pop", "word pop", "word_pop"],
+  description: "The look (default subtitle). Word pop is canonically pop; word-pop, word pop and word_pop are accepted aliases." };
+const CAPTION_CREATE_PROPERTIES = {
+  style: CAPTION_STYLE_SCHEMA,
+  clipIds: { type: "array", items: { type: "string" }, description: "Caption only these clips' speech; default is every clip with sound" },
+  from: { type: "number", description: "Only speech from this timeline time" },
+  to: { type: "number", description: "Only speech up to this timeline time" },
+  lines: { type: "number", description: "Lines per caption, 1–3" },
+  words: { type: "number", description: "Maximum words per caption" },
+  size: { type: "number", description: "Scale text size (default 1)" },
+  track: { type: "string", description: "Video lane; chosen automatically when omitted" },
+  replace: { type: "boolean", description: "Replace existing captions (default true)" },
+  force: { type: "boolean", description: "Override locked captions only when the user explicitly asks" },
+  model: { type: "string", enum: ["base", "small"], description: "Whisper model when transcription is needed" },
+  language: { type: "string", description: "Spoken language when transcription is needed" },
+  where: { type: "string", enum: ["auto", "tab", "headless"], description: "Where to transcribe: omit for auto" },
+};
+
 /* ── Tool definitions ── */
 const TOOLS = [
   {
@@ -357,7 +375,7 @@ const TOOLS = [
   },
   {
     name: "fablecut_clips",
-    description: "A long video into short clips, in one call: the clipper's job (a podcast, an interview, a talk, a stream into Shorts / Reels / TikToks). First read what is said with fablecut_transcribe and pick the parts that stand on their own (a tip, an answer, a story, a strong opinion; usually 20–60 s each, starting and ending on a full sentence), then pass them here as timeline seconds. For each one it makes a new sequence on the clip's canvas (default 9:16) holding only that part of the open timeline — the source is left as it was — frames each shot on the subject (as fablecut_reframe), adds a hook title in the top third for the first 3 s (when you give `title`), makes captions timed to the words (as fablecut_captions, default style pop), and with export:\"tiktok\" (or any delivery preset) renders each one to exports/, named after the clip. The reply lists each clip and what was done; the first clip is opened. A version is saved first.",
+    description: "A long video into short clips, in one call: the clipper's job (a podcast, an interview, a talk, a stream into Shorts / Reels / TikToks). First read what is said with fablecut_transcribe and pick the parts that stand on their own (a tip, an answer, a story, a strong opinion; usually 20–60 s each, starting and ending on a full sentence), then pass them here as timeline seconds. For each one it makes a new sequence on the clip's canvas (default 9:16) holding only that part of the open timeline — the source is left as it was — frames each shot on the subject (as fablecut_reframe), adds a hook title in the top third for the first 3 s (when you give `title`), makes captions timed to the words (as fablecut_create_captions, default style pop), and with export:\"tiktok\" (or any delivery preset) renders each one to exports/, named after the clip. The reply lists each clip and what was done; the first clip is opened. A version is saved first.",
     inputSchema: {
       type: "object",
       required: ["clips"],
@@ -403,7 +421,7 @@ const TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        style: { type: "string", enum: ["subtitle", "karaoke", "highlight", "pop", "word-pop", "word pop", "word_pop"], description: "The look (default subtitle). Word pop is canonically pop; word-pop, word pop and word_pop are accepted aliases." },
+        style: CAPTION_STYLE_SCHEMA,
         clipIds: { type: "array", items: { type: "string" }, description: "Caption only these clips' speech (default: every clip with sound)" },
         from: { type: "number", description: "Only speech from this time on (timeline seconds)" },
         to: { type: "number", description: "Only speech before this time" },
@@ -421,6 +439,28 @@ const TOOLS = [
         where: { type: "string", enum: ["auto", "tab", "headless"], description: "Transcribing first: where (see fablecut_transcribe)" },
       },
     },
+  },
+  {
+    name: "fablecut_create_captions",
+    description: "CREATE timed caption clips on the open timeline from its transcript, transcribing missing audio first. Use this when the user asks to add, create or make subtitles. For Word pop pass {style:'pop'}. This tool never exports a file; use fablecut_export_captions only when the user asks for an SRT or VTT file. Replaces existing captions by default; locked captions are protected.",
+    inputSchema: { type: "object", properties: CAPTION_CREATE_PROPERTIES, additionalProperties: false },
+  },
+  {
+    name: "fablecut_export_captions",
+    description: "EXPORT existing timeline captions to an SRT or VTT file. This does not create captions; call fablecut_create_captions first if the timeline has none. Use only when the user asks for a subtitle file.",
+    inputSchema: { type: "object", properties: { format: { type: "string", enum: ["srt", "vtt"] } }, required: ["format"], additionalProperties: false },
+  },
+  {
+    name: "fablecut_import_captions",
+    description: "IMPORT an SRT or WebVTT subtitle file or its text and add caption clips to the timeline. This is not for creating captions from speech; use fablecut_create_captions for that.",
+    inputSchema: { type: "object", properties: { source: { type: "string", description: "Subtitle file path or SRT/WebVTT text" }, style: CAPTION_STYLE_SCHEMA,
+      track: CAPTION_CREATE_PROPERTIES.track, replace: CAPTION_CREATE_PROPERTIES.replace, force: CAPTION_CREATE_PROPERTIES.force,
+      size: CAPTION_CREATE_PROPERTIES.size, lines: CAPTION_CREATE_PROPERTIES.lines }, required: ["source"], additionalProperties: false },
+  },
+  {
+    name: "fablecut_remove_captions",
+    description: "REMOVE caption clips from the timeline. Locked captions are protected unless the user explicitly requested force.",
+    inputSchema: { type: "object", properties: { force: CAPTION_CREATE_PROPERTIES.force }, additionalProperties: false },
   },
   {
     name: "fablecut_denoise",
@@ -1185,7 +1225,7 @@ async function captionsTool(args) {
   if (args.export != null) {
     if (args.export !== "srt" && args.export !== "vtt") throw new Error("export must be srt or vtt");
     const proj = readProject(), list = C.fromClips(proj.clips, proj.disabledTracks);
-    if (!list.length) throw new Error("there are no captions on the timeline to export — make them first (fablecut_captions {})");
+    if (!list.length) throw new Error("there are no captions on the timeline to export — create them first with fablecut_create_captions (or fablecut_captions without export)");
     fs.mkdirSync(EXPORTS_DIR, { recursive: true });
     const base = String(proj.name || "captions").replace(/[^\w\- ]+/g, "_").trim().slice(0, 80) || "captions";
     let file = path.join(EXPORTS_DIR, `${base}.${args.export}`);
@@ -1229,7 +1269,7 @@ async function captionsTool(args) {
   }
   const proj = readProject(), readRev = proj.revision || 0;
   if (timelineSig(proj) !== sig)
-    throw new Error("the timeline changed while transcribing (a clip was moved, trimmed or cut) — nothing added; run fablecut_captions again");
+    throw new Error("the timeline changed while transcribing (a clip was moved, trimmed or cut) — nothing added; run fablecut_create_captions again");
   const old = args.replace === false ? [] : proj.clips.filter(C.isCaption);
   const lockedOld = old.filter((c) => ownLocks(proj, c));
   if (lockedOld.length && args.force !== true) throw new Error(`${lockedOld.length} existing caption(s) are locked — nothing changed (pass replace:false to keep them, or force:true if the user asked)`);
@@ -1252,6 +1292,37 @@ async function captionsTool(args) {
     (old.length ? `, replacing ${old.length}` : "") + ` (revision ${proj.revision}). UI hot-reloaded.\n` + sample.join("\n") +
     (list.length > 3 ? `\n  … ${list.length - 3} more` : "") + "\nfablecut_frame {time} shows how one looks; export:\"srt\" writes a subtitle file.";
 }
+/* Purpose-specific caption tools keep creation and file operations separate.
+   Validate even for raw MCP clients, not only clients applying inputSchema. */
+async function focusedCaptionTool(name, args) {
+  const schema = TOOLS.find((tool) => tool.name === name).inputSchema;
+  if (!args || typeof args !== "object" || Array.isArray(args)) throw new Error("arguments must be an object");
+  for (const key of Object.keys(args)) {
+    if (!Object.hasOwn(schema.properties, key)) throw new Error(`unknown argument ${JSON.stringify(key)} for ${name}; this tool cannot perform that action`);
+    const spec = schema.properties[key], value = args[key];
+    if (spec.type === "number" && (typeof value !== "number" || !Number.isFinite(value))) throw new Error(`${key} must be a finite number`);
+    if (spec.type === "boolean" && typeof value !== "boolean") throw new Error(`${key} must be a boolean`);
+    if (spec.type === "string" && typeof value !== "string") throw new Error(`${key} must be a string`);
+    if (spec.type === "array" && (!Array.isArray(value) || !value.every((x) => typeof x === "string" && x))) throw new Error(`${key} must be an array of non-empty strings`);
+    if (spec.enum && !spec.enum.includes(value)) throw new Error(`${key} must be one of ${spec.enum.join(", ")}`);
+  }
+  for (const key of schema.required || []) if (!Object.hasOwn(args, key) || !args[key]) throw new Error(`${name} requires ${key}`);
+  if (Object.hasOwn(args, "clipIds") && !args.clipIds.length) throw new Error("clipIds cannot be empty; omit it to use every clip with sound");
+  if (args.from != null && args.from < 0 || args.to != null && args.to < 0) throw new Error("from and to must be non-negative");
+  if (args.from != null && args.to != null && args.to <= args.from) throw new Error("to must be greater than from");
+  if (args.lines != null && (!Number.isInteger(args.lines) || args.lines < 1 || args.lines > 3)) throw new Error("lines must be 1–3");
+  if (args.words != null && (!Number.isInteger(args.words) || args.words < 1)) throw new Error("words must be a positive integer");
+  if (args.size != null && args.size <= 0) throw new Error("size must be positive");
+  if (name === "fablecut_create_captions") return captionsTool(args);
+  if (name === "fablecut_export_captions") return captionsTool({ export: args.format });
+  if (name === "fablecut_import_captions") {
+    const { source, ...rest } = args;
+    return captionsTool({ ...rest, import: source });
+  }
+  if (name === "fablecut_remove_captions") return captionsTool({ remove: true, ...(args.force === true ? { force: true } : {}) });
+  throw new Error("unknown caption tool");
+}
+
 /** The clips that sound for a selection: a linked group's audio stems, else the clip. */
 function normalizeGroups(proj, ids) {
   const groups = new Map();
@@ -1940,6 +2011,11 @@ async function callTool(name, args, attempt = 0) {
       return transcribeTool(args);
     case "fablecut_captions":
       return captionsTool(args);
+    case "fablecut_create_captions":
+    case "fablecut_export_captions":
+    case "fablecut_import_captions":
+    case "fablecut_remove_captions":
+      return focusedCaptionTool(name, args);
     case "fablecut_denoise":
       return denoiseTool(args);
     case "fablecut_proxy":

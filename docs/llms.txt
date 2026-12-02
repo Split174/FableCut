@@ -48,8 +48,9 @@ about 150 ms. A human and an agent can work the same timeline at once.
 - Transcripts: speech to words with times in the browser (Whisper), read on
   the timeline; text-based editing (select words or find a phrase and cut it).
 - Captions: from the transcript, timed word by word (subtitle, karaoke, word
-  highlight, word pop); `fablecut_captions` style `pop` also accepts `word-pop`,
-  `word pop` and `word_pop`; SRT and WebVTT export and import.
+  highlight, word pop); create clips with `fablecut_create_captions {style:"pop"}`;
+  export existing captions separately with `fablecut_export_captions {format:"srt"}`.
+  The original `fablecut_captions` combined tool remains available to other MCP clients.
 - Color: a Color workspace with GPU grading per clip or adjustment layer
   (lift / gamma / gain / offset wheels, exposure, white balance with a picker,
   blacks / shadows / midtones / highlights / whites, log-style contrast and

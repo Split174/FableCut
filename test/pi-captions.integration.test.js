@@ -17,16 +17,17 @@ test("real Pi exposes a tool failure and can add Word pop captions from a transc
   }));
   fs.mkdirSync(path.join(dir, "media"), { recursive: true });
   fs.writeFileSync(path.join(dir, "media", "speech.wav"), Buffer.alloc(4096));
-  let calls = 0;
+  let calls = 0, exposedTools = [];
   const provider = http.createServer((req, res) => {
     let body = "";
     req.on("data", (part) => { body += part; });
     req.on("end", () => {
       const p = JSON.parse(body); calls++;
+      if (calls === 1) exposedTools = p.tools;
       res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" });
       const send = (delta, finish = null) => res.write(`data: ${JSON.stringify({ id: "chatcmpl-test", object: "chat.completion.chunk", created: 1, model: "test-model", choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`);
       if (calls === 1 || calls === 3) {
-        const tool = p.tools.find((x) => x.function.name.includes("fablecut_captions"));
+        const tool = p.tools.find((x) => x.function.name.includes("fablecut_create_captions"));
         if (!tool) { send({ role: "assistant", content: "missing tool" }); send({}, "stop"); }
         else {
           send({ role: "assistant", tool_calls: [{ index: 0, id: `call_${calls}`, type: "function",
@@ -56,6 +57,11 @@ test("real Pi exposes a tool failure and can add Word pop captions from a transc
     throw new Error("Pi did not finish in time");
   }
   const failed = await send("Добавь субтитры", 0);
+  assert.ok(exposedTools.some((x) => /fablecut_create_captions$/.test(x.function.name)));
+  assert.ok(exposedTools.some((x) => /fablecut_export_captions$/.test(x.function.name)));
+  assert.ok(!exposedTools.some((x) => /__fablecut_captions$/.test(x.function.name)), "the overloaded legacy tool is hidden from the embedded Pi");
+  const creation = exposedTools.find((x) => /fablecut_create_captions$/.test(x.function.name));
+  assert.ok(!Object.hasOwn(creation.function.parameters.properties, "export"), "creation cannot accidentally trigger file export");
   assert.equal(failed.status, "done", JSON.stringify(failed));
   assert.match(failed.result, /Не удалось/);
   assert.ok(failed.toolErrors.length, "the generic answer must retain the actual tool failure");

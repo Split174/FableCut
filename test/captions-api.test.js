@@ -80,6 +80,44 @@ test("captions from the transcript, on a new lane above the title, timed word by
   assert.equal(readProject(dir).clips.find((c) => c.id === "c_t").props.text, "TITLE", "other text clips stay");
 });
 
+test("separate caption tools create, export, import and remove without confusing actions", async (t) => {
+  const { dir, mcp } = await boot(t);
+  const rev = readProject(dir).revision;
+  const mistaken = await mcp.callTool("fablecut_create_captions", { style: "pop", export: "srt" });
+  assert.equal(mistaken.isError, true);
+  assert.match(mistaken.text, /unknown argument.*export/);
+  assert.equal(readProject(dir).revision, rev, "a mixed action is refused, not silently redirected");
+  const missing = await mcp.callTool("fablecut_export_captions", { format: "srt" });
+  assert.equal(missing.isError, true);
+  assert.match(missing.text, /no captions on the timeline/);
+  const create = await mcp.callTool("fablecut_create_captions", { style: "pop" });
+  assert.equal(create.isError, false, create.text);
+  assert.ok(caps(dir).length > 0);
+  assert.ok(caps(dir).every((c) => c.props.captionStyle === "pop" && c.props.textAnim === "word-pop"));
+  const file = await mcp.callTool("fablecut_export_captions", { format: "srt" });
+  assert.equal(file.isError, false, file.text);
+  assert.match(file.text, /\.srt/);
+  const imported = await mcp.callTool("fablecut_import_captions", { source: "1\n00:00:01,000 --> 00:00:02,000\nHello\n", style: "pop" });
+  assert.equal(imported.isError, false, imported.text);
+  assert.deepEqual(caps(dir).map((c) => c.props.text), ["Hello"]);
+  const removed = await mcp.callTool("fablecut_remove_captions", {});
+  assert.equal(removed.isError, false, removed.text);
+  assert.equal(caps(dir).length, 0);
+});
+
+test("dedicated caption tools reject invalid arguments before editing", async (t) => {
+  const { dir, mcp } = await boot(t);
+  const before = readProject(dir).revision;
+  for (const [tool, args] of [["fablecut_create_captions", { clipIds: [] }],
+    ["fablecut_create_captions", { style: "nonsense" }], ["fablecut_create_captions", { replace: "false" }],
+    ["fablecut_export_captions", {}], ["fablecut_export_captions", { format: "pdf" }],
+    ["fablecut_import_captions", {}], ["fablecut_remove_captions", { force: "true" }]]) {
+    const result = await mcp.callTool(tool, args);
+    assert.equal(result.isError, true, `${tool}: ${JSON.stringify(args)} should be refused`);
+  }
+  assert.equal(readProject(dir).revision, before);
+});
+
 test("Word pop aliases work after cutting a transcribed source into a dynamic edit", async (t) => {
   const { dir, mcp } = await boot(t);
   const doc = readProject(dir);

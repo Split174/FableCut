@@ -56,6 +56,64 @@ test("tool failure details are retained even when the assistant gives a generic 
   assert.match(item.toolErrors[0].message, /\[redacted\]/);
 });
 
+test("three identical failed tool calls stop the Pi loop and preserve the error", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fablecut-piloop-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const aiQueue = createAiQueue({ file: path.join(dir, "queue.json") });
+  let rejectPrompt, aborts = 0, turns = 0;
+  const runner = createPiRunner({ aiQueue, dataDir: dir, appDir: "/app", port: 7777,
+    env: { OPENAI_BASE_URL: "https://example.test/v1", OPENAI_API_KEY: "test" }, broadcast() {},
+    rpcFactory: (opts) => ({
+      prompt() {
+        if (++turns > 1) return Promise.resolve("next request works");
+        return new Promise((resolve, reject) => {
+          rejectPrompt = reject;
+          for (let i = 0; i < 3; i++) {
+            const args = i === 1 ? { style: "pop", format: "srt" } : { format: "srt", style: "pop" };
+            opts.onEvent({ type: "tool_execution_start", toolName: "fablecut_export_captions", toolCallId: "call" + i, args });
+            opts.onEvent({ type: "tool_execution_end", toolName: "fablecut_export_captions", toolCallId: "call" + i, isError: true,
+              result: { content: [{ type: "text", text: "there are no captions on the timeline to export" }] } });
+          }
+        });
+      },
+      request(command) { assert.equal(command, "abort"); aborts++; rejectPrompt(new Error("aborted")); return Promise.resolve(); },
+      close() {},
+    }) });
+  t.after(() => runner.close());
+  aiQueue.push("create subtitles", null); await runner.drain();
+  const item = aiQueue.list()[0];
+  assert.equal(aborts, 1);
+  assert.equal(item.status, "failed");
+  assert.match(item.error, /same tool call failed 3 times/);
+  assert.equal(item.toolErrors.length, 1, "identical errors are not repeated in chat");
+  assert.match(item.toolErrors[0].message, /no captions/);
+  aiQueue.push("next", null); await runner.drain();
+  assert.equal(aiQueue.list()[1].result, "next request works");
+});
+
+test("changing arguments or a successful tool call resets the repeat guard", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fablecut-piretry-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const aiQueue = createAiQueue({ file: path.join(dir, "queue.json") });
+  let aborts = 0;
+  const runner = createPiRunner({ aiQueue, dataDir: dir, appDir: "/app", port: 7777,
+    env: { OPENAI_BASE_URL: "https://example.test/v1", OPENAI_API_KEY: "test" }, broadcast() {},
+    rpcFactory: (opts) => ({
+      async prompt() {
+        const emit = (i, format, isError) => {
+          opts.onEvent({ type: "tool_execution_start", toolName: "caption", toolCallId: "c" + i, args: { format } });
+          opts.onEvent({ type: "tool_execution_end", toolName: "caption", toolCallId: "c" + i, isError, result: { content: [{ type: "text", text: "same error" }] } });
+        };
+        emit(1, "srt", true); emit(2, "vtt", true); emit(3, "vtt", true); emit(4, "vtt", false); emit(5, "vtt", true);
+        return "recovered";
+      }, request() { aborts++; return Promise.resolve(); }, close() {},
+    }) });
+  t.after(() => runner.close());
+  aiQueue.push("test", null); await runner.drain();
+  assert.equal(aborts, 0);
+  assert.equal(aiQueue.list()[0].result, "recovered");
+});
+
 test("Pi worker exposes streamed text while a turn is running", async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fablecut-pistream-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

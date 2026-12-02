@@ -100,9 +100,13 @@ them: look at those with `fablecut_frame` on the new canvas and move them.
   returns their words as timed lines (with no clipIds a music bed is transcribed
   too); `find:"the line"` locates it and `cut:true` extracts it with the pause after it. `fablecut_silence {cut:true}` tightens
   the pauses. Whisper leaves out most "um"s, so don't hunt fillers by text.
-  Lock the music lane before either cut. Caption it last:
-  `fablecut_captions {style:"highlight", clipIds:[…the speech clips]}` (or subtitle,
-  karaoke, pop), then look at a frame mid-sentence.
+  Lock the music lane before either cut. Caption it last with
+  `fablecut_create_captions {style:"highlight", clipIds:[…the speech clips]}`
+  (or subtitle, karaoke, pop), then look at a frame mid-sentence. Use
+  `fablecut_export_captions {format:"srt"}` only if the user requests a subtitle
+  file; exporting does not create caption clips. If a call fails, change the
+  arguments or resolve the underlying problem before retrying; don't repeat an
+  identical failing call.
 - **Music and sound effects** the user may use: `fablecut_music {query:"upbeat acoustic", edits:true}`
   (or `kind:"sfx"`) lists openly licensed tracks that may go under a video, with their
   licences; tell the user the licence before they publish (NC ones not in monetized

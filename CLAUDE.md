@@ -63,8 +63,13 @@ Every Claude Code session then has these tools:
 - `fablecut_transcribe` — turn speech into words with times (Whisper, in the browser),
   read them on the timeline, find a phrase and cut it out. See "Transcripts and
   text-based editing" below.
-- `fablecut_captions` — caption clips from the transcript, timed word by word (subtitle,
-  karaoke, highlight, word pop); export or import SRT / WebVTT. See "Captions" below.
+- `fablecut_captions` — the original combined caption tool (create, export, import,
+  remove); still available for existing MCP clients. See "Captions" below.
+- `fablecut_create_captions` — create timed caption clips from speech, including
+  Word pop, without exporting a file. `fablecut_export_captions` exports existing
+  captions as SRT/VTT; `fablecut_import_captions` imports a file; and
+  `fablecut_remove_captions` removes caption clips. These focused tools are
+  available to the embedded Pi instead of the combined tool.
 - `fablecut_export` — render the timeline to a file in `exports/` with the editor's own
   Fast export (open tab, or headless Chrome / Edge). See "Export" below.
 - `fablecut_scopes` — measure the graded picture at a moment (levels, clipping, colour
@@ -930,7 +935,28 @@ file instead, re-broken to the style's line length, with their words spread over
 each caption. Select a caption to restyle it in the Inspector: the **Highlight**
 colour sits under **Animation**, and a note says its words follow the speech.
 
-**Agents** use `fablecut_captions`:
+**Agents** should use the focused caption tools:
+
+- `fablecut_create_captions {style:"pop"}` makes Word pop caption clips from
+  the transcript (transcribing any missing audio first); it never exports a file.
+  Omit `style` for ordinary subtitles. The optional `clipIds`, `from`, `to`, `lines`,
+  `words`, `size`, `track`, `replace`, `force`, `model`, `language` and `where`
+  have the same meaning as in the original combined tool. An explicitly empty
+  `clipIds` is refused; omit it to use every clip with sound.
+- `fablecut_export_captions {format:"srt"}` or `{format:"vtt"}` writes existing
+  captions to a file; it does not create captions. Call this only when the user
+  requests a subtitle file, and create the captions first if necessary.
+- `fablecut_import_captions {source:"<path or SRT/WebVTT text>", style:"pop"}`
+  places a file's captions (`style` is optional); `fablecut_remove_captions {}` removes caption clips.
+  Locked captions are left alone unless the user explicitly asks for `force:true`.
+- The original `fablecut_captions` remains available to other MCP clients with its
+  established semantics. The embedded Pi sees the focused tools instead, so a
+  request to create subtitles cannot accidentally trigger file export.
+- Do not repeat an unchanged tool call after the same error. Resolve the cause or
+  explain the error to the user. The embedded Pi stops a turn after three
+  consecutive identical failing calls, retaining the actual error in the chat.
+
+The original combined tool accepts:
 
 - `{}` or `{style:"highlight"}` makes captions from every clip with sound
   (transcribing what has no transcript yet, as `fablecut_transcribe` does), and
@@ -2212,7 +2238,7 @@ For each one, in order:
    words in the top third that pop in word by word, on the top video lane
    when it is free (else left out, and the reply says so; `title:false`
    leaves every title out);
-4. captions timed to the words, as `fablecut_captions {style}` does (`captions`:
+4. captions timed to the words, as `fablecut_create_captions {style}` does (`captions`:
    `pop` by default, `highlight`, `karaoke`, `subtitle`, or `false`); the
    speech is transcribed the first time, once per file;
 5. with `export:"tiktok"` (or any delivery preset), rendered to `exports/`,
@@ -2614,7 +2640,10 @@ of the selected model. With no provider configured, external MCP agents can stil
 claim queued requests.
 
 Ask Pi to transcribe speech and it can call `fablecut_transcribe`; ask for
-subtitles and it can call `fablecut_captions`. Whisper runs in an open editor tab
+subtitles and it calls `fablecut_create_captions` (`style:"pop"` for Word pop).
+Use `fablecut_export_captions` only for an explicitly requested SRT/VTT file.
+Pi's current turn is stopped after three consecutive identical failing tool calls,
+and the chat keeps the real error for diagnosis. Whisper runs in an open editor tab
 (or headless Chrome when available); the model and library are downloaded on
 first use. Docker does not include Chrome, so keep the editor tab open. Actual
 transcription takes time and depends on the footage, browser, network and model.
@@ -2710,9 +2739,9 @@ to read what was said (name the speech clips, or the music bed is transcribed to
 Then `fablecut_silence {clipIds:[…], cut:true}` for the pauses that are left.
 
 **Caption a talking-head reel**: finish the cut first, then
-`fablecut_captions {style:"highlight", clipIds:[<the talking-head clips>]}` (name the speech
+`fablecut_create_captions {style:"highlight", clipIds:[<the talking-head clips>]}` (name the speech
 clips, or a music bed with vocals gets captioned too), `fablecut_frame {time:<mid-sentence>}` to
-check the size and placement, and `fablecut_captions {export:"srt"}` for the
+check the size and placement, and `fablecut_export_captions {format:"srt"}` for the
 platform's own subtitle upload.
 
 **Center a mono stem**: linked or standalone audio clip with `props.pan: 0` (inspector **Pan** slider, −1…+1). Stereo video stems default to L `−1` / R `+1`; set A1 to `0` to center that channel in the mix.

@@ -2,11 +2,12 @@
    MCP; this process only owns the queue and the JSONL RPC connection. */
 "use strict";
 const fs = require("node:fs");
+const crypto = require("node:crypto");
 const path = require("node:path");
 const { createPiRpc } = require("./pi-rpc");
 
 const DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash";
-const INSTRUCTIONS = `You are FableCut's video editing assistant. Reply in the user's language. Use the FableCut MCP tools to inspect and edit the currently open project. For transcription call fablecut_transcribe; for captions call fablecut_captions (use style \"pop\" for Word pop). When a tool fails, explain its actual error to the user and, if safe, correct the call and retry; never pretend the error message is unavailable. When chatting from the editor, omit the where parameter so the open editor tab handles the job; do not request headless unless the user specifically asks. The user may be on another computer: never tell them to open localhost on the server; ask them to reload the editor URL they are already using instead. Do not claim an action succeeded unless a tool confirms it. Ask a question if the requested edit is ambiguous. Use existing tools instead of editing files directly. The user can undo edits.`;
+const INSTRUCTIONS = `You are FableCut's video editing assistant. Reply in the user's language. Use the FableCut MCP tools to inspect and edit the currently open project. For transcription call fablecut_transcribe. To add captions to the timeline use fablecut_create_captions (use style \"pop\" for Word pop); use fablecut_export_captions only when the user explicitly requests an SRT or VTT file. Do not retry the same failed tool call unchanged. When a tool fails, explain its actual error to the user and, if safe, correct the call and retry; never pretend the error message is unavailable. When chatting from the editor, omit the where parameter so the open editor tab handles the job; do not request headless unless the user specifically asks. The user may be on another computer: never tell them to open localhost on the server; ask them to reload the editor URL they are already using instead. Do not claim an action succeeded unless a tool confirms it. Ask a question if the requested edit is ambiguous. Use existing tools instead of editing files directly. The user can undo edits.`;
 
 function readJson(file) {
   try { return JSON.parse(fs.readFileSync(file, "utf8")); }
@@ -25,7 +26,9 @@ function preparePiConfig({ dir, appDir, baseUrl, model }) {
   mcp.mcpServers.fablecut = {
     command: process.execPath, args: [path.join(appDir, "mcp-server.js")],
     exposure: "direct", timeout: 2000,
-    toolExposure: { fablecut_ai_queue: "hidden" },
+    // The legacy all-in-one tool remains available to other MCP clients, but
+    // Pi gets separate create / export / import / remove tools instead.
+    toolExposure: { fablecut_ai_queue: "hidden", fablecut_captions: "hidden" },
     description: "FableCut video editor and timeline tools, including transcription and captions.",
   };
   writeJson(mcpFile, mcp);
@@ -38,6 +41,14 @@ function preparePiConfig({ dir, appDir, baseUrl, model }) {
     };
     writeJson(modelFile, config);
   }
+}
+
+// Stable ordering avoids missing the same call just because a model emitted
+// the object's keys in a different order. Values are hashed and not retained.
+function stableJson(value) {
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
+  if (value && typeof value === "object") return `{${Object.keys(value).sort().map((key) => JSON.stringify(key) + ":" + stableJson(value[key])).join(",")}}`;
+  return JSON.stringify(value) ?? "null";
 }
 
 function redactToolText(text, env) {
@@ -62,6 +73,7 @@ function createPiRunner({ aiQueue, queueForProject, activeProject, dataDir, appD
   const provider = env.FABLECUT_PI_PROVIDER || "fablecut-openai";
   const model = env.FABLECUT_PI_MODEL || env.FABLECUT_AI_MODEL || DEFAULT_MODEL;
   let rpc = null, rpcProject = null, draining = null, running = null, runningProject = null, progress = null, partial = "", streamTimer = null, toolErrors = [];
+  let calls = new Map(), lastFailure = null, repeatCount = 0, loopStop = null, stopPromise = null, turnLang = "en";
   const currentProject = () => activeProject ? activeProject() : "p_test0000";
   const queueFor = (id) => queueForProject ? queueForProject(id) : aiQueue;
   const configured = () => !!(env.FABLECUT_PI_PROVIDER || (env.OPENAI_BASE_URL && env.OPENAI_API_KEY));
@@ -93,14 +105,36 @@ function createPiRunner({ aiQueue, queueForProject, activeProject, dataDir, appD
             if (running) notify("progress", running);
           }, 250);
         } else if (e.type === "tool_execution_start") {
+          if (e.toolCallId && e.args && typeof e.args === "object") {
+            // Hash, rather than keep, tool arguments: they may contain private data.
+            const fingerprint = crypto.createHash("sha256").update(stableJson([e.toolName, e.args])).digest("hex");
+            calls.set(e.toolCallId, fingerprint);
+          }
           progress = `Инструмент: ${redactToolText(e.toolName || "MCP", env).slice(0, 100)}`;
           notify("progress", running);
         } else if (e.type === "tool_execution_end") {
+          const fingerprint = calls.get(e.toolCallId); calls.delete(e.toolCallId);
           if (e.isError) {
-            toolErrors.push(toolFailure(e, env));
+            const failure = toolFailure(e, env);
+            const previous = toolErrors[toolErrors.length - 1];
+            if (!previous || previous.tool !== failure.tool || previous.message !== failure.message) toolErrors.push(failure);
             if (toolErrors.length > 5) toolErrors.shift();
-          }
-          progress = e.isError ? "Инструмент вернул ошибку" : "Инструмент выполнен";
+            const key = fingerprint && fingerprint + "|" + failure.message;
+            repeatCount = key && key === lastFailure ? repeatCount + 1 : 1;
+            lastFailure = key || null;
+            if (key && repeatCount >= 3 && !loopStop) {
+              loopStop = turnLang === "ru"
+                ? `Остановлено: один и тот же вызов инструмента завершился ошибкой ${repeatCount} раза без изменений. ${failure.message}`
+                : `Stopped: the same tool call failed ${repeatCount} times without changes. ${failure.message}`;
+              // Pi's RPC abort cancels the loop without inventing a successful result.
+              const target = rpc;
+              if (target && typeof target.request === "function") stopPromise = Promise.resolve().then(() => target.request("abort", {}, 5000)).catch(() => {
+                target.close(); if (rpc === target) { rpc = null; rpcProject = null; }
+              });
+              else if (target) { target.close(); if (rpc === target) { rpc = null; rpcProject = null; } }
+            }
+          } else { lastFailure = null; repeatCount = 0; }
+          progress = loopStop ? "Повторяющаяся ошибка — остановка" : e.isError ? "Инструмент вернул ошибку" : "Инструмент выполнен";
           // MCP writes project.json in a separate process. Notify the editor now,
           // rather than waiting only for fs.watch (not reliable on all volumes).
           broadcast("change");
@@ -113,16 +147,21 @@ function createPiRunner({ aiQueue, queueForProject, activeProject, dataDir, appD
   }
   async function runOnce(item, projectId) {
     const queue = queueFor(projectId);
-    queue.claim(item.id, "pi"); running = item.id; runningProject = projectId; partial = ""; toolErrors = []; progress = "Pi обрабатывает запрос"; notify("claim", item.id);
+    queue.claim(item.id, "pi"); running = item.id; runningProject = projectId; partial = ""; toolErrors = [];
+    calls = new Map(); lastFailure = null; repeatCount = 0; loopStop = null; stopPromise = null;
+    turnLang = String(item.context?.lang || "en").toLowerCase().startsWith("ru") ? "ru" : "en";
+    progress = "Pi обрабатывает запрос"; notify("claim", item.id);
     try {
       const c = item.context || {};
       const selection = Array.isArray(c.selectedClipIds) ? c.selectedClipIds.filter((x) => typeof x === "string").slice(0, 100) : [];
       const editorContext = JSON.stringify({ playhead: Number.isFinite(c.playhead) ? c.playhead : null, selectedClipIds: selection });
       if (currentProject() !== projectId) throw new Error("Project changed before the request started; open the original project and retry.");
       const answer = await getRpc(projectId).prompt(`${item.message}\n\n[Editor context: ${editorContext}]`);
+      if (loopStop) throw new Error(loopStop);
       queue.answer(item.id, { result: answer || "Готово.", toolErrors });
     } catch (e) {
-      const message = redactToolText(e.message || e, env);
+      if (stopPromise) await stopPromise; // do not send the next turn while abort is still in flight
+      const message = redactToolText(loopStop || e.message || e, env);
       queue.answer(item.id, { error: message.slice(0, 1000), toolErrors });
     } finally {
       if (streamTimer) { clearTimeout(streamTimer); streamTimer = null; }

@@ -161,16 +161,17 @@ big operation (cutting silences, snapping to the beat, reframing), and every
   uses that tab and briefly retries if its connection is reconnecting.
 - **Captions** — one click makes captions from the transcript, timed word by
   word: subtitle, karaoke, a highlighted word or big popping words, sized for
-  the canvas. For **Word pop**, agents can call `fablecut_captions` with
+  the canvas. For **Word pop**, agents can call `fablecut_create_captions` with
   `{style:"pop"}` or the aliases `word-pop`, `word pop` and `word_pop`.
-  Export or import SRT and WebVTT.
+  To export existing subtitles to a file, use `fablecut_export_captions` with
+  `{format:"srt"}` or `{format:"vtt"}`; export does not create subtitles.
 - **Project bin folders** — tree view with expand/collapse; drag media or folders to nest; right-click the **Project** tab → New folder; drop files onto a folder to import into it
 - **Media management** — each file's frame rate, codecs, audio channels and size (ffprobe); search by name, codec, resolution or `#tag`; filter by favorites, used / unused, kind, tag or collection; sort by any detail or by times used; a list view with metadata columns; favorites, tags and collections; **Find timeline instances** and **Reveal in project**; offline files flagged with a "Media offline" slate, **Relink…** (finds moved files by name and size) and **Replace file…**
 - **Projects** — a dashboard of every project with pictures, notes and tags: open, create from a canvas or a saved project template, duplicate, rename, archive and delete, import an old project file; media is shared, so copies cost no footage
 - **Sequences** — several timelines in one project (a 16:9 and a 9:16 cut, cut-downs, alternatives) sharing its media and compositions, each with its own canvas, frame rate, mix and delivery settings; switch from the menu at the left of the timeline toolbar
 - **Versions** — non-destructive history: save a version (Ctrl/Cmd+S), automatic versions every 10 minutes and before an agent edits, compare a version with now, restore (the current state is kept as a version first), mark the final cut; backups carry every version, and an unreadable `project.json` is recovered at startup
 - **Music** — the bin's **Music** tab searches openly licensed music from Openverse (Jamendo, ccMixter…), and the **SFX** tab sound effects (Freesound), every result labelled with what its licence allows (free to use, credit, non-commercial, share alike, no edits); preview, import or add at the playhead, and the Export dialog lists the credits for the video's description (`fablecut_music`)
-- **AI Chat** — a separate, persistent Pi conversation for each project, with separate user/assistant messages and streamed replies in the side tab. Pi calls FableCut's MCP tools to edit, transcribe and caption; tool activity and detailed tool failures appear in the chat and the timeline refreshes after tool calls. The Docker image includes Pi; configure `OPENAI_BASE_URL` / `OPENAI_API_KEY` and optional `FABLECUT_AI_MODEL` in `.env`, or install a trusted Pi provider extension in `/data/pi` and set `FABLECUT_PI_PROVIDER` / `FABLECUT_PI_MODEL`. Sessions and extensions persist on the data volume. For transcription, keep an editor tab open: Whisper runs in the browser and downloads its model on first use. Without a configured provider, external MCP agents can still take requests (`fablecut_ai_queue`). See [AI chat](CLAUDE.md#ai-chat).
+- **AI Chat** — a separate, persistent Pi conversation for each project, with separate user/assistant messages and streamed replies in the side tab. Pi calls FableCut's MCP tools to edit, transcribe and caption; tool activity and detailed tool failures appear in the chat and the timeline refreshes after tool calls. Repeated identical failing tool calls are stopped after three attempts. The Docker image includes Pi; configure `OPENAI_BASE_URL` / `OPENAI_API_KEY` and optional `FABLECUT_AI_MODEL` in `.env`, or install a trusted Pi provider extension in `/data/pi` and set `FABLECUT_PI_PROVIDER` / `FABLECUT_PI_MODEL`. Sessions and extensions persist on the data volume. For transcription, keep an editor tab open: Whisper runs in the browser and downloads its model on first use. Without a configured provider, external MCP agents can still take requests (`fablecut_ai_queue`). See [AI chat](CLAUDE.md#ai-chat).
 - **Interface language** — EN / RU switch in the top bar and Settings (`i18n.js`; top bar, settings and the media bin translated so far)
 - **Docker** — `Dockerfile` (node:22-slim + ffmpeg + Pi) + `docker-compose.yml` on the same port 7777, data in a named volume
 - **Workflows** — save a routine you want repeated (a podcast clean-up, the weekly reel) as plain-language steps plus the tool calls that did them, in `library/workflows/`; an agent lists them and follows one on the next project, fitting each step to the new footage (`fablecut_workflows`)
@@ -508,7 +509,7 @@ Three equivalent control surfaces:
    `fablecut_get_project`, `fablecut_set_project`, `fablecut_patch_project`,
    `fablecut_import_media`, `fablecut_files`, `fablecut_analyze_reference`, `fablecut_frame`,
    `fablecut_encode_profiles`, `fablecut_normalize_audio`, `fablecut_auto_duck`,
-   `fablecut_denoise`, `fablecut_silence`, `fablecut_beats`, `fablecut_reframe`, `fablecut_highlights`, `fablecut_clips`, `fablecut_transcribe`, `fablecut_captions`, `fablecut_export`, `fablecut_scopes`, `fablecut_track`.
+   `fablecut_denoise`, `fablecut_silence`, `fablecut_beats`, `fablecut_reframe`, `fablecut_highlights`, `fablecut_clips`, `fablecut_transcribe`, `fablecut_captions`, `fablecut_create_captions`, `fablecut_export_captions`, `fablecut_import_captions`, `fablecut_remove_captions`, `fablecut_export`, `fablecut_scopes`, `fablecut_track`.
 
    FableCut is also published on the **official MCP registry** as
    [`io.github.ronak-create/fablecut`](https://registry.modelcontextprotocol.io/v0/servers?search=fablecut)

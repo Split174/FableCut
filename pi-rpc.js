@@ -34,7 +34,7 @@ function createPiRpc({ command = "pi", args = [], cwd, env = process.env, onEven
       }
     }
     if (event.type === "agent_settled") {
-      const run = active; active = null; clearTimeout(run.timer);
+      const run = active; active = null; run.settled = true; clearTimeout(run.timer);
       if (event.aborted || run.error) run.reject(new Error(run.error || "Pi request aborted"));
       else run.resolve(run.text);
     }
@@ -81,7 +81,7 @@ function createPiRpc({ command = "pi", args = [], cwd, env = process.env, onEven
       const timer = setTimeout(() => {
         if (active === run) { active = null; reject(new Error("Pi request timed out")); child?.kill(); }
       }, timeout);
-      active = run = { resolve, reject, timer, text: "", error: null };
+      active = run = { resolve, reject, timer, text: "", error: null, settled: false };
     });
     // Attach rejection handler immediately: a fast child exit may precede the response.
     finished.catch(() => {});
@@ -94,9 +94,10 @@ function createPiRpc({ command = "pi", args = [], cwd, env = process.env, onEven
       return await finished;
     } catch (e) {
       if (active === run) { active = null; clearTimeout(run.timer); }
-      // A rejected or timed-out prompt may still be active in Pi. Do not send
-      // the next user's message to an uncertain session; resume on restart.
-      const proc = child; child = null; proc?.kill();
+      // If Pi already emitted agent_settled, it is idle; keep the process alive
+      // so an in-flight abort command can receive its response. Otherwise the
+      // prompt's state is uncertain and the next turn must resume a new process.
+      if (!run.settled) { const proc = child; child = null; proc?.kill(); }
       throw e;
     }
   }
