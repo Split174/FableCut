@@ -392,7 +392,7 @@ const TOOLS = [
         cut: { type: "boolean", description: "Cut every match of `find` out (default false: only report)" },
         tracks: { type: "array", items: { type: "string" }, description: "cut: the lanes to cut on (default: the targeted tracks)" },
         force: { type: "boolean", description: "cut: also cut through locked clips (only when the user asked)" },
-        where: { type: "string", enum: ["auto", "tab", "headless"], description: "Where to transcribe: auto (default): an open editor tab, else headless · tab · headless" },
+        where: { type: "string", enum: ["auto", "tab", "headless"], description: "Where to transcribe: auto (default): an open editor tab, else headless · tab · headless. For a request from the editor chat, omit this or use tab; use headless only if explicitly requested." },
         timeout: { type: "number", description: "Seconds to wait for the transcription (default 1800)" },
       },
     },
@@ -1071,7 +1071,16 @@ async function speechWords(args, fileMode) {
   const todo = args.again === true ? srcs : srcs.filter((s) => !st.body.status[s]);
   let note = "";
   if (todo.length) {
-    const r = await apiJSON("POST", "/api/transcribe/request", { where: args.where || "auto", transcribe: { srcs: todo, model, language, again: args.again === true } });
+    const where = args.where || "auto";
+    let r;
+    for (let attempt = 0; ; attempt++) {
+      r = await apiJSON("POST", "/api/transcribe/request", { where, transcribe: { srcs: todo, model, language, again: args.again === true } });
+      // An editor EventSource may be briefly reconnecting. Only retry this
+      // precise refusal in auto mode: the server has not created a job yet.
+      if (where !== "auto" || attempt >= 5 || r.status !== 409 ||
+          !/^no editor tab is connected and no Chrome \/ Edge was found/.test(r.body?.error || "")) break;
+      await sleep(500);
+    }
     if (r.status !== 200) throw new Error(r.body?.error || `transcribe request failed (${r.status})`);
     let job = r.body;
     const deadline = Date.now() + 1000 * (Number.isFinite(args.timeout) && args.timeout > 0 ? args.timeout : 1800);
@@ -1987,7 +1996,7 @@ async function callTool(name, args, attempt = 0) {
           on.map((o) => Delivery.projectFilename(o, proj)).join(", ");
       }
       return [
-        `Editor server: ${up ? "RUNNING — open " + BASE + " in a browser to watch edits live" : "FAILED TO START (check node / port " + PORT + ")"}`,
+        `Editor server: ${up ? "RUNNING — " + BASE + " is the server-local URL; remote users should keep using their existing editor URL" : "FAILED TO START (check node / port " + PORT + ")"}`,
         `Project: "${proj.name}" — ${proj.width}x${proj.height} @ ${proj.fps}fps, ${proj.clips.length} clip(s), ${dur.toFixed(2)}s, revision ${proj.revision}`,
         ...(SeqLib.entries(proj).length > 1 ? [`Sequences (${SeqLib.entries(proj).length}; the numbers above are the open one's): ${SeqLib.list(proj).map(SeqLib.describe).join(" · ")}`] : []),
         encLine,

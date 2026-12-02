@@ -86,10 +86,15 @@ function createExportJobs(opts) {
     }
     if (![...jobs.values()].some((j) => !isEnded(j)) && timer) { clearInterval(timer); timer = null; }
   }
-  function launch(j) {
+  function launch(j, where, tabs) {
     const exe = findBrowser();
-    if (!exe) throw Object.assign(new Error("no editor tab is open and no Chrome / Edge was found to export headless — " +
-      "open the editor in a browser, or set FABLECUT_CHROME to a Chromium-based browser"), { code: 409 });
+    if (!exe) {
+      const message = where === "headless"
+        ? `headless Chrome / Edge was requested but no Chromium-based browser was found (FABLECUT_CHROME).${tabs ? " An editor tab is connected; omit where or use where:\"tab\" instead." : " Open the editor in a browser and omit where, or install a browser on the server."}`
+        : "no editor tab is connected and no Chrome / Edge was found for headless processing — " +
+          "open the editor at the address you normally use, or set FABLECUT_CHROME on the server";
+      throw Object.assign(new Error(message), { code: 409 });
+    }
     const kept = opts.keepProfile ? opts.keepProfile(j.kind) : null;
     if (kept) fs.mkdirSync(kept, { recursive: true });
     const profileDir = kept || fs.mkdtempSync(path.join(os.tmpdir(), "fablecut-export-"));
@@ -136,7 +141,7 @@ function createExportJobs(opts) {
         via: where === "headless" || (where === "auto" && !tabs) ? "headless" : "tab",
         created: now, updated: now,
       };
-      if (j.via === "headless") launch(j);
+      if (j.via === "headless") launch(j, where, tabs);
       jobs.set(j.id, j);
       if (j.via === "tab") opts.broadcast("export", JSON.stringify(this.ticket(j.id)));
       if (!timer) { timer = setInterval(sweep, 1000); timer.unref?.(); }

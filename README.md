@@ -157,6 +157,8 @@ big operation (cutting silences, snapping to the beat, reframing), and every
   the audio never leaves your machine). Click a word to go there, select words
   and press Delete to cut them, or find a phrase and cut every time it is said.
   Agents use `fablecut_transcribe` to read an interview, find a line and cut it.
+  From AI Chat, keep the editor tab open at its usual address: automatic mode
+  uses that tab and briefly retries if its connection is reconnecting.
 - **Captions** — one click makes captions from the transcript, timed word by
   word: subtitle, karaoke, a highlighted word or big popping words, sized for
   the canvas. Export or import SRT and WebVTT. Agents use `fablecut_captions`.

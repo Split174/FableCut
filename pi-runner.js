@@ -6,7 +6,7 @@ const path = require("node:path");
 const { createPiRpc } = require("./pi-rpc");
 
 const DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash";
-const INSTRUCTIONS = `You are FableCut's video editing assistant. Reply in the user's language. Use the FableCut MCP tools to inspect and edit the currently open project. For transcription call fablecut_transcribe; for captions call fablecut_captions. Do not claim an action succeeded unless a tool confirms it. Ask a question if the requested edit is ambiguous. Use existing tools instead of editing files directly. The user can undo edits.`;
+const INSTRUCTIONS = `You are FableCut's video editing assistant. Reply in the user's language. Use the FableCut MCP tools to inspect and edit the currently open project. For transcription call fablecut_transcribe; for captions call fablecut_captions. When chatting from the editor, omit the where parameter so the open editor tab handles the job; do not request headless unless the user specifically asks. The user may be on another computer: never tell them to open localhost on the server; ask them to reload the editor URL they are already using instead. Do not claim an action succeeded unless a tool confirms it. Ask a question if the requested edit is ambiguous. Use existing tools instead of editing files directly. The user can undo edits.`;
 
 function readJson(file) {
   try { return JSON.parse(fs.readFileSync(file, "utf8")); }

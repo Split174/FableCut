@@ -117,6 +117,58 @@ test("a transcribe request is checked before it reaches a tab", async (t) => {
   assert.match(tab.body.error, /no editor tab is open/);
 });
 
+test("idle SSE connections stay alive and keep the editor registered", { timeout: 25000 }, async (t) => {
+  const { base } = await boot(t);
+  let body = "";
+  const heartbeat = new Promise((resolve, reject) => {
+    const req = http.get(base + "/api/events", (res) => {
+      res.setEncoding("utf8");
+      res.on("data", (part) => { body += part; if (body.includes(": keepalive\n\n")) resolve(req); });
+    });
+    req.on("error", reject);
+    t.after(() => req.destroy());
+  });
+  await heartbeat;
+  const job = await post(base, "/api/transcribe/request", { where: "tab", transcribe: { srcs: ["/media/a.wav"] } });
+  assert.equal(job.status, 200);
+  assert.equal(job.body.via, "tab");
+  await post(base, "/api/export/job/cancel?id=" + job.body.id);
+});
+
+test("explicit headless without Chrome does not falsely say an open tab is missing", async (t) => {
+  const { base } = await boot(t);
+  const tab = fakeTab(t, base); await tab.connected();
+  const headless = await post(base, "/api/transcribe/request", { where: "headless", transcribe: { srcs: ["/media/a.wav"] } });
+  assert.equal(headless.status, 409);
+  assert.match(headless.body.error, /headless .* was requested/i);
+  assert.match(headless.body.error, /editor tab is connected/i);
+  assert.doesNotMatch(headless.body.error, /no editor tab is open/i);
+  const automatic = await post(base, "/api/transcribe/request", { transcribe: { srcs: ["/media/a.wav"] } });
+  assert.equal(automatic.status, 200);
+  assert.equal(automatic.body.via, "tab");
+  const ticket = await tab.next();
+  await post(base, "/api/export/job/cancel?id=" + ticket.id);
+});
+
+test("automatic transcription tolerates a briefly reconnecting editor tab", { timeout: 15000 }, async (t) => {
+  const { dir, base, port } = await boot(t);
+  const mcp = startMcp(t, dir, { FABLECUT_PORT: String(port), FABLECUT_NO_AUTOSTART: "1" });
+  await mcp.request("initialize", { protocolVersion: "2025-11-25" });
+  const pending = mcp.callTool("fablecut_transcribe", { mediaIds: ["m_a"], language: "en" });
+  // Initially there is no SSE subscriber and no headless browser. Reconnect
+  // the editor before the bounded automatic-mode retry window expires.
+  await new Promise((resolve) => setTimeout(resolve, 750));
+  const tab = fakeTab(t, base); await tab.connected();
+  const ticket = await tab.next();
+  assert.equal(ticket.kind, "transcribe");
+  await post(base, "/api/export/job/claim?id=" + ticket.id);
+  await post(base, "/api/transcript?src=/media/a.wav", { model: "base", language: "en", duration: 10, words: WORDS });
+  await post(base, "/api/export/job/report?id=" + ticket.id, { status: "done", result: { done: [{ src: "/media/a.wav", words: 5 }], skipped: [], failed: [] } });
+  const result = await pending;
+  assert.equal(result.isError, false, result.text);
+  assert.match(result.text, /Transcribed 1 file/);
+});
+
 test("fablecut_transcribe has a tab transcribe, then reads, finds and cuts words on the timeline", async (t) => {
   const { dir, base, port } = await boot(t);
   const tab = fakeTab(t, base);

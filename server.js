@@ -1751,7 +1751,11 @@ const server = http.createServer(async (req, res) => {
     });
     res.write("data: hello\n\n");
     sseClients.add(res);
-    req.on("close", () => sseClients.delete(res));
+    // Keep idle editor connections alive through LAN proxies and NATs. SSE
+    // comments are ignored by EventSource, but prevent idle timeouts.
+    const heartbeat = setInterval(() => { if (!res.destroyed) res.write(": keepalive\n\n"); }, 15000);
+    heartbeat.unref();
+    res.on("close", () => { clearInterval(heartbeat); sseClients.delete(res); });
     return;
   }
 

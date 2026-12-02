@@ -870,7 +870,12 @@ In the editor, the **Transcript** tab beside the Inspector:
 
 **Agents** use `fablecut_transcribe`. It transcribes in an open editor tab, else in
 headless Chrome / Edge, whose profile is kept in `analysis/browser-profile/` so the
-model downloads once:
+model downloads once. When the request comes from AI Chat, leave `where` unset
+(`auto`) so the open editor is used; only request `headless` if the user explicitly
+wants it. If an automatic request finds neither a connected tab nor a server browser,
+it retries briefly while the tab reconnects. Ask the user to reload the editor URL
+they already use — `localhost` on the server is not the laptop's address. The Docker
+image does not include a headless browser, so the open tab is required by default:
 
 - `{}` transcribes every clip with sound that has no transcript yet, then returns
   the timeline's words as timed lines: `[0:12.08] Open the demo, nothing to install.`
