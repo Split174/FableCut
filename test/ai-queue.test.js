@@ -64,6 +64,17 @@ test("restart marks only interrupted Pi work failed, without replaying it", (t) 
   assert.equal(q.list().find((x) => x.id === b.id).status, "claimed");
 });
 
+test("tool failure details are bounded and persist with the chat answer", async (t) => {
+  const { base } = await boot(t);
+  const { item } = await (await post(base, "/api/ai-chat", { message: "субтитры" })).json();
+  const toolErrors = Array.from({ length: 8 }, (_, i) => ({ tool: "fablecut_captions", message: "error " + i + "x".repeat(2000) }));
+  const response = await (await post(base, "/api/ai-chat/answer", { id: item.id, result: "Ошибка", toolErrors })).json();
+  assert.equal(response.item.toolErrors.length, 5);
+  assert.ok(response.item.toolErrors.every((e) => e.message.length <= 1500));
+  const saved = await (await fetch(base + "/api/ai-chat")).json();
+  assert.deepEqual(saved.items[0].toolErrors, response.item.toolErrors);
+});
+
 test("answer with error marks the request failed", async (t) => {
   const { base } = await boot(t);
   const { item } = await (await post(base, "/api/ai-chat", { message: "сломай всё" })).json();

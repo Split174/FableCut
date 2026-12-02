@@ -80,6 +80,26 @@ test("captions from the transcript, on a new lane above the title, timed word by
   assert.equal(readProject(dir).clips.find((c) => c.id === "c_t").props.text, "TITLE", "other text clips stay");
 });
 
+test("Word pop aliases work after cutting a transcribed source into a dynamic edit", async (t) => {
+  const { dir, mcp } = await boot(t);
+  const doc = readProject(dir);
+  const audio = doc.clips.find((c) => c.id === "c_v");
+  doc.clips = doc.clips.filter((c) => c.id !== "c_v");
+  doc.clips.push({ ...audio, id: "shot_a", start: 0, in: 0.4, duration: 1.6 },
+    { ...audio, id: "shot_b", start: 1.6, in: 3.8, duration: 1.2 });
+  doc.revision++; writeProject(dir, doc);
+  for (const style of ["word-pop", "word pop", "word_pop"]) {
+    const result = await mcp.callTool("fablecut_captions", { style });
+    assert.equal(result.isError, false, `${style}: ${result.text}`);
+    assert.match(result.text, /Word pop/);
+    const captions = caps(dir).sort((a, b) => a.start - b.start);
+    assert.ok(captions.length > 0);
+    assert.ok(captions.every((c) => c.props.captionStyle === "pop" && c.props.textAnim === "word-pop"));
+    assert.ok(captions.some((c) => c.props.text.includes("Meet")));
+    assert.ok(captions.some((c) => c.props.text.includes("Then")), "the later source window is remapped onto the edit");
+  }
+});
+
 test("refusals: a bad style, a locked caption, a missing file", async (t) => {
   const { dir, mcp } = await boot(t);
   const bad = await mcp.callTool("fablecut_captions", { style: "comic" });

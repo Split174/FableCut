@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Word pop and chat errors:** accept `word-pop`, `word pop` and `word_pop` as aliases for the captions style `pop`. Failed Pi tool calls now expose bounded, redacted error details in the chat even if the model gives a generic response; prior messages are not changed.
 - **Transcription from chat:** keep idle editor SSE connections alive and briefly retry automatic routing during a reconnect. An explicitly requested but unavailable headless browser no longer incorrectly reports that no editor tab is open; Pi is instructed to prefer the existing tab and not tell LAN users to open server-side localhost.
 - **Project-specific AI chats:** each project has a separate durable chat and Pi session. A Pi turn prevents switching projects until it finishes; stale tabs and project-bound MCP sessions cannot accidentally target another project's chat. Legacy shared chat files are retained but are not automatically assigned to any project.
 - **AI chat and live sync:** user/assistant bubbles with streamed replies, an anchored composer and collapsed quick actions. The editor checks the project revision on reconnect and periodically, so a missed SSE event no longer leaves the timeline stale indefinitely; pending local saves are not overwritten by the probe.

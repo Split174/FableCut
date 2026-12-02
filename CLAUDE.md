@@ -908,7 +908,7 @@ any title.
 | `subtitle` (default) | plain text on a dark bar, low on the frame, up to two lines |
 | `karaoke` | bold outlined text; each word lights up as it is said |
 | `highlight` | big uppercase outlined words, the one being said in a colour (`highlightColor`) — the short-video look; up to five words |
-| `pop` | one to three big words at a time, each popping in as it is said |
+| `pop` | one to three big words at a time, each popping in as it is said; `word-pop`, `word pop` and `word_pop` are accepted aliases |
 
 A new caption starts at a pause of 0.6 s or more, after a sentence, after a comma
 once it has three words, or when it would run too long (lines, words or seconds).
@@ -937,6 +937,8 @@ colour sits under **Animation**, and a note says its words follow the speech.
   answers with where they went and the first few. `clipIds`, `from` / `to` limit
   it; `lines`, `words` and `size` (a scale on the style's size) adjust it;
   `track` picks the lane; `replace:false` keeps the captions already there.
+- `{style:"pop"}` makes Word pop captions. The aliases `word-pop`, `word pop`,
+  and `word_pop` also map to `pop`; saved captions still use `captionStyle:"pop"`.
 - `{export:"srt"}` or `{export:"vtt"}` writes the captions that show (not disabled,
   not on a disabled track) to `exports/<project name>.srt` or `.vtt`, adding a number
   when that name is taken (`<project name> 2.srt`), and returns the path: use that one.
@@ -2556,8 +2558,9 @@ obvious cuts were missed, raise it if motion is being misread as cuts.
   reports `configured`, `model`, `running`, `progress`, `partial`, `engine`; `partial`
   is the current Pi text stream, empty when idle) ·
   `POST /api/ai-chat {message, context?}` → `{projectId, item, items}` · `POST /api/ai-chat/claim {id, by?}`
-  → `{projectId, item, items}` (409 when already taken) · `POST /api/ai-chat/answer {id, result?|error?}`
-  → `{projectId, item, items}` · `POST /api/ai-chat/cancel {id}` → `{projectId, items}`. Every endpoint
+  → `{projectId, item, items}` (409 when already taken) · `POST /api/ai-chat/answer {id, result?|error?, toolErrors?}`
+  → `{projectId, item, items}` · `POST /api/ai-chat/cancel {id}` → `{projectId, items}`. Each chat item can
+  carry `toolErrors:[{tool, message}]` (up to five, 1500 characters each). Every endpoint
   operates on the open project's queue. Send `X-FableCut-Project` to bind a request to the
   project shown in a tab; a stale id returns 409. Every change is also pushed as SSE event
   `ai-chat` (`{action, id, projectId}`).
@@ -2583,7 +2586,12 @@ The old shared queue (`analysis/ai-queue.json`) and Pi sessions (`pi/sessions/`)
 left untouched but not automatically assigned to any project: they may contain
 conversations from several projects. New project chats start empty.
 The UI displays the user and assistant as separate chat messages, streams Pi's
-partial answer, and keeps quick actions collapsed. It reports the current tool and
+partial answer, and keeps quick actions collapsed. If a Pi tool call fails, the
+chat retains up to five text error messages in **Tool errors · details**, even if
+the model gives only a generic answer (some attempts may have been recovered by a
+later retry). Known environment secrets and bearer tokens are redacted on a
+best-effort basis; errors may still contain file paths, so review before sharing.
+Earlier chat entries do not gain errors retroactively. It reports the current tool and
 listens for SSE `ai-chat`; after a tool call it also gets `change` immediately.
 When SSE is missed or reconnects, a revision probe reconciles the timeline without
 forcing a reload over a pending local save.

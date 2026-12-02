@@ -22,6 +22,10 @@ const TTL_MS = 7 * 24 * 3600 * 1000;
 
 const uid = () => Math.random().toString(36).slice(2, 10);
 
+function cleanToolErrors(errors) {
+  return Array.isArray(errors) ? errors.slice(-5).filter((e) => e && typeof e === "object" && typeof e.message === "string")
+    .map((e) => ({ tool: String(e.tool || "tool").slice(0, 120), message: e.message.slice(0, 1500) })) : [];
+}
 function clean(x) {
   return {
     id: String(x.id || uid()),
@@ -32,6 +36,7 @@ function clean(x) {
     claimedBy: x.claimedBy ? String(x.claimedBy).slice(0, 120) : null,
     result: x.result != null ? String(x.result).slice(0, 8000) : null,
     error: x.error != null ? String(x.error).slice(0, 1000) : null,
+    toolErrors: cleanToolErrors(x.toolErrors),
     created: Number(x.created) || Date.now(),
     updated: Number(x.updated) || Date.now(),
   };
@@ -76,7 +81,7 @@ function createAiQueue({ file, ttlMs = TTL_MS, maxItems = MAX_ITEMS }) {
       write(list);
       return { item: it, items: list };
     },
-    answer(id, { result, error } = {}) {
+    answer(id, { result, error, toolErrors } = {}) {
       const list = this.list();
       const it = list.find((x) => x.id === String(id));
       if (!it) throw Object.assign(new Error("no such request: " + id), { code: 404 });
@@ -84,6 +89,7 @@ function createAiQueue({ file, ttlMs = TTL_MS, maxItems = MAX_ITEMS }) {
         throw Object.assign(new Error("already " + it.status), { code: 409 });
       if (error != null) { it.status = "failed"; it.error = String(error).slice(0, 1000); it.result = null; }
       else { it.status = "done"; it.result = String(result ?? "").slice(0, 8000); it.error = null; }
+      it.toolErrors = cleanToolErrors(toolErrors);
       it.updated = Date.now();
       write(list);
       return { item: it, items: list };

@@ -45,7 +45,10 @@
   const num = (x) => typeof x === "number" && Number.isFinite(x);
 
   function style(s) {
-    const k = s == null || s === "" ? DEFAULT_STYLE : String(s);
+    const requested = s == null || s === "" ? DEFAULT_STYLE : String(s);
+    // The UI calls this look “Word pop” and its text animation is
+    // `word-pop`; agents may reasonably use either instead of `pop`.
+    const k = ["word-pop", "word pop", "word_pop"].includes(requested.trim().toLowerCase()) ? "pop" : requested;
     if (!STYLES[k]) throw new Error(`style must be ${Object.keys(STYLES).join(", ")}`);
     return k;
   }

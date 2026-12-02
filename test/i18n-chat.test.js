@@ -44,6 +44,10 @@ test("chat renders separate escaped user and assistant bubbles", () => {
   assert.match(msgs.innerHTML, /&lt;script&gt;/);
   assert.match(msgs.innerHTML, /&lt;b&gt;готово&lt;\/b&gt;/);
   assert.doesNotMatch(msgs.innerHTML, /<script>/);
+  ctl.render({ items: [{ id: "q3", message: "субтитры", status: "done", result: "Ошибка", toolErrors: [{ tool: "fablecut_captions", message: "<invalid style>" }] }] });
+  assert.match(msgs.innerHTML, /<details class="ai-tool-errors"/);
+  assert.match(msgs.innerHTML, /fablecut_captions/);
+  assert.match(msgs.innerHTML, /&lt;invalid style&gt;/);
   ctl.render({ items: [{ id: "q2", message: "продолжай", status: "claimed" }], runner: { running: "q2", partial: "<текст>" } });
   assert.match(msgs.innerHTML, /&lt;текст&gt;/, "streaming draft is escaped too");
   I18n.setLang("en");

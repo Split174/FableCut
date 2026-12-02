@@ -33,6 +33,29 @@ test("Pi worker processes queued chat turns in one RPC session and reports tool 
   assert.doesNotMatch(fs.readFileSync(path.join(dir, "pi", "models.json"), "utf8"), /test-key/);
 });
 
+test("tool failure details are retained even when the assistant gives a generic answer", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fablecut-pi-errors-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const aiQueue = createAiQueue({ file: path.join(dir, "queue.json") });
+  const runner = createPiRunner({ aiQueue, dataDir: dir, appDir: "/app", port: 7777,
+    env: { OPENAI_BASE_URL: "https://example.test/v1", OPENAI_API_KEY: "secret-example-key", CUSTOM_TOKEN: "another-secret" }, broadcast() {},
+    rpcFactory: (opts) => ({
+      async prompt() {
+        opts.onEvent({ type: "tool_execution_end", toolName: "fablecut_captions", isError: true,
+          result: { content: [{ type: "text", text: "caption error: bad style; secret-example-key; another-secret; Bearer temporary-token" }] } });
+        return "Не удалось добавить субтитры";
+      }, close() {},
+    }) });
+  t.after(() => runner.close());
+  aiQueue.push("word pop", null); await runner.drain();
+  const item = aiQueue.list()[0];
+  assert.equal(item.status, "done", "the model's answer remains visible");
+  assert.equal(item.toolErrors.length, 1);
+  assert.match(item.toolErrors[0].message, /caption error: bad style/);
+  assert.doesNotMatch(JSON.stringify(item.toolErrors), /secret-example-key|another-secret|temporary-token/);
+  assert.match(item.toolErrors[0].message, /\[redacted\]/);
+});
+
 test("Pi worker exposes streamed text while a turn is running", async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fablecut-pistream-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

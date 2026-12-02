@@ -3735,6 +3735,9 @@ body.file-drag::after {
 .ai-msg .ai-author { font-size: 10px; color: var(--dim); font-weight: 600; margin-bottom: 3px; }
 .ai-msg.me .ai-author { color: #d3cbff; }
 .ai-msg .ai-meta { font-size: 11px; color: var(--dim); margin-top: 5px; }
+.ai-tool-errors { margin-top: 8px; font-size: 11px; color: var(--dim); }
+.ai-tool-errors summary { cursor: pointer; color: var(--text); }
+.ai-tool-error { margin-top: 6px; padding: 6px; border-left: 2px solid var(--danger); user-select: text; }
 .ai-actions { flex: none; font-size: 11px; color: var(--dim); }
 .ai-actions summary { cursor: pointer; }
 .ai-quick { display: flex; flex-wrap: wrap; gap: 4px; padding-top: 6px; }

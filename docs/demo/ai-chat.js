@@ -45,17 +45,21 @@
           : t("ai.runner.off");
       }
       const items = Array.isArray(state.items) ? state.items : [];
-      const sig = JSON.stringify([items.map((x) => [x.id, x.message, x.status, x.result, x.error, x.claimedBy]), state.runner?.running, state.runner?.partial, t("ai.you"), t("ai.waiting")]);
+      const sig = JSON.stringify([items.map((x) => [x.id, x.message, x.status, x.result, x.error, x.toolErrors, x.claimedBy]), state.runner?.running, state.runner?.partial, t("ai.you"), t("ai.waiting")]);
       if (sig === lastSig) return;
       lastSig = sig;
       const atBottom = msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight < 60;
+      const opened = new Set([...msgs.querySelectorAll("details.ai-tool-errors[open]")].map((el) => el.dataset.messageId));
       msgs.innerHTML = items.length ? items.map((x) => {
         const cancel = x.status === "queued" ? `<div class="ai-meta"><button type="button" class="btn tiny" data-cancel="${esc(x.id)}">${esc(t("ai.cancel"))}</button></div>` : "";
         const user = `<div class="ai-msg me"><div class="ai-author">${esc(t("ai.you"))}</div>${esc(x.message)}${cancel}</div>`;
         const assistant = esc(!x.claimedBy || x.claimedBy === "pi" ? "Pi" : x.claimedBy);
+        const failures = Array.isArray(x.toolErrors) ? x.toolErrors.filter((e) => e && typeof e.message === "string") : [];
+        const details = failures.length ? `<details class="ai-tool-errors" data-message-id="${esc(x.id)}"${opened.has(String(x.id)) ? " open" : ""}><summary>${esc(t("ai.tool.errors"))}</summary>` +
+          failures.map((e) => `<div class="ai-tool-error"><b>${esc(e.tool || "tool")}</b>\n${esc(e.message)}</div>`).join("") + `</details>` : "";
         let answer = "";
-        if (x.status === "done") answer = `<div class="ai-msg"><div class="ai-author">${assistant}</div>${esc(x.result || "")}</div>`;
-        else if (x.status === "failed") answer = `<div class="ai-msg error"><div class="ai-author">${assistant} · ${esc(t("ai.failed"))}</div>${esc(x.error || "")}</div>`;
+        if (x.status === "done") answer = `<div class="ai-msg"><div class="ai-author">${assistant}</div>${esc(x.result || "")}${details}</div>`;
+        else if (x.status === "failed") answer = `<div class="ai-msg error"><div class="ai-author">${assistant} · ${esc(t("ai.failed"))}</div>${esc(x.error || "")}${details}</div>`;
         else {
           const draft = state.runner?.running === x.id ? state.runner.partial : "";
           answer = `<div class="ai-msg"><div class="ai-author">${assistant}</div>${draft ? esc(draft) : `<span class="dim">${esc(x.status === "claimed" ? t("ai.thinking") : t("ai.waiting"))}</span>`}</div>`;

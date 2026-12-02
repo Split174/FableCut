@@ -10,6 +10,7 @@ const W = (list) => list.map(([w, s, e]) => ({ w, s, e }));
 
 test("styles are checked; sizes and line length follow the canvas", () => {
   assert.equal(C.style(), "subtitle");
+  for (const alias of ["word-pop", "word pop", "word_pop", "Word Pop"]) assert.equal(C.style(alias), "pop");
   assert.throws(() => C.style("comic"), /style must be subtitle, karaoke, highlight, pop/);
   const wide = C.metrics("subtitle", 1920, 1080), tall = C.metrics("subtitle", 1080, 1920);
   assert.equal(wide.fontSize, tall.fontSize, "the same size on the shorter side");

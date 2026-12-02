@@ -45,7 +45,7 @@
     { "name": "fablecut_highlights", "description": "The best moments of long footage (movement, sound, a clear picture) cut into a short edit in a new sequence" },
     { "name": "fablecut_clips", "description": "A long video into short clips in one call: each part a new 9:16 sequence, framed on the subject, with a hook title, captions and an optional export" },
     { "name": "fablecut_transcribe", "description": "Transcribe speech word by word in the browser, read it on the timeline, find a phrase and cut it out (text-based editing)" },
-    { "name": "fablecut_captions", "description": "Make captions from the transcript (subtitle, karaoke, word highlight, word pop), timed word by word; export or import SRT / WebVTT" },
+    { "name": "fablecut_captions", "description": "Make captions from the transcript (subtitle, karaoke, word highlight, word pop), timed word by word; pop accepts word-pop, word pop and word_pop aliases; export or import SRT / WebVTT" },
     { "name": "fablecut_proxy", "description": "Make, check or delete proxies: light copies of heavy footage the editor plays while editing (export always uses the originals)" },
     { "name": "fablecut_music", "description": "Find openly licensed music and sound effects (Openverse) with each licence spelled out, import a track, and list the credits the edit needs" },
     { "name": "fablecut_ai_queue", "description": "The open project's AI Chat queue: list its requests, claim one, and answer it" },
