@@ -130,6 +130,8 @@
     "ai.toast.sent": "Sent — an agent picks it up from the queue",
     "ai.toast.empty": "Type what the agent should do first",
     "ai.toast.offline": "No server connection — the request was not sent",
+    "ai.project.changed": "The open project changed. Reloading its chat; your message was not sent.",
+    "ai.project.busy": "The AI is still working. Wait for its response before switching projects.",
   };
 
   /* Russian overrides only — everything else falls back to English. */
@@ -242,6 +244,8 @@
     "ai.toast.sent": "Отправлено — агент заберёт запрос из очереди",
     "ai.toast.empty": "Сначала напишите, что должен сделать агент",
     "ai.toast.offline": "Нет связи с сервером — запрос не отправлен",
+    "ai.project.changed": "Открыт другой проект. Обновляю чат; сообщение не отправлено",
+    "ai.project.busy": "ИИ ещё работает. Дождитесь ответа перед переключением проекта",
   };
 
   const STRINGS = { en, ru };

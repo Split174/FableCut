@@ -18,15 +18,20 @@
 
   function create(deps) {
     const { els, t, toast, onQuick } = deps;
-    let timer = null, lastSig = "", sequence = 0, sending = false;
+    let timer = null, lastSig = "", sequence = 0, sending = false, shownProject = null;
+    const drafts = new Map();
+    const currentProject = () => (deps.projectId && deps.projectId()) || shownProject || null;
 
-    async function api(path, body) {
-      const r = await fetch(path, body === undefined ? {} : {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
+    async function api(path, body, projectId = currentProject()) {
+      const headers = {};
+      if (projectId) headers["X-FableCut-Project"] = projectId;
+      if (body !== undefined) headers["Content-Type"] = "application/json";
+      const r = await fetch(path, { ...(body === undefined ? {} : { method: "POST", body: JSON.stringify(body) }), headers });
       const j = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
+      if (!r.ok) {
+        if (r.status === 409 && deps.onProjectMismatch) deps.onProjectMismatch();
+        throw Object.assign(new Error(j.error || ("HTTP " + r.status)), { status: r.status });
+      }
       return j;
     }
 
@@ -66,8 +71,12 @@
       const current = ++sequence;
       try {
         const state = await api("/api/ai-chat");
-        if (current === sequence) render(state);
-      } catch { /* offline: the chat keeps its last paint */ }
+        const active = deps.projectId && deps.projectId();
+        if (current === sequence && (!active || !state.projectId || state.projectId === active)) {
+          shownProject = state.projectId || active || shownProject;
+          render(state);
+        }
+      } catch { /* offline or a stale tab: keep the current project's paint */ }
     }
 
     async function send() {
@@ -75,21 +84,33 @@
       const text = (els.aiInput.value || "").trim();
       if (!text) { toast(t("ai.toast.empty")); return; }
       sending = true; els.aiSend.disabled = true;
+      const projectId = currentProject();
       try {
         const ctx = deps.context ? deps.context() : null;
-        const state = await api("/api/ai-chat", { message: text, context: ctx });
+        const state = await api("/api/ai-chat", { message: text, context: ctx }, projectId);
+        if (projectId && currentProject() !== projectId) return;
         ++sequence;
+        shownProject = state.projectId || projectId || shownProject;
         render(state);
         if ((els.aiInput.value || "").trim() === text) els.aiInput.value = "";
         els.aiMsgs.scrollTop = els.aiMsgs.scrollHeight;
         refresh(); // a fast agent may already have answered
-      } catch (e) { toast(t("ai.toast.offline")); }
+      } catch (e) { toast(t(e.status === 409 ? "ai.project.changed" : "ai.toast.offline")); }
       finally { sending = false; els.aiSend.disabled = false; }
     }
 
     async function cancel(id) {
       try { await api("/api/ai-chat/cancel", { id }); await refresh(); }
       catch { await refresh(); } // already claimed or offline
+    }
+
+    function projectChanged() {
+      if (shownProject && els.aiInput) drafts.set(shownProject, els.aiInput.value || "");
+      ++sequence; lastSig = ""; shownProject = (deps.projectId && deps.projectId()) || null;
+      if (els.aiInput) els.aiInput.value = drafts.get(shownProject) || "";
+      if (els.aiMsgs) els.aiMsgs.innerHTML = "";
+      if (els.aiRunner) els.aiRunner.textContent = "";
+      if (timer) refresh();
     }
 
     function start() {
@@ -112,7 +133,7 @@
         els[id] && els[id].addEventListener("click", () => onQuick(name));
     }
 
-    return { init, start, stop, refresh, render };
+    return { init, start, stop, refresh, render, projectChanged };
   }
 
   return { create, POLL_MS };

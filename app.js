@@ -3627,7 +3627,7 @@ async function pjPost(body) {
   try {
     const res = await fetch("/api/projects", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const out = await res.json().catch(() => ({}));
-    if (!res.ok) { toast(out.error || `Projects: request failed (${res.status})`); return null; }
+    if (!res.ok) { toast(out.code === "AI_BUSY" ? t("ai.project.busy") : out.error || `Projects: request failed (${res.status})`); return null; }
     return out;
   } catch { toast("Projects: the editor server did not answer"); return null; }
 }
@@ -4064,6 +4064,7 @@ async function flushSaveForVersion(skipped) {
 }
 /* Called by syncFromServer when ./project.json is now another project. */
 function onProjectSwitched() {
+  if (typeof aiChatCtl !== "undefined" && aiChatCtl) aiChatCtl.projectChanged();
   runtime.projectGen = (runtime.projectGen || 0) + 1;   // loads started before now no longer write the caches
   // queued exports carry the old project's settings and names: they don't render this one
   const queued = exportQueue.length;
@@ -10136,7 +10137,8 @@ async function aiQuickAction(name) {
 function initAiChat() {
   try {
     if (typeof FableCutAiChat === "undefined" || !els.aiPage) return;
-    aiChatCtl = FableCutAiChat.create({ els, t, toast, context: aiChatContext, onQuick: aiQuickAction });
+    aiChatCtl = FableCutAiChat.create({ els, t, toast, context: aiChatContext, onQuick: aiQuickAction,
+      projectId: () => runtime.projectId, onProjectMismatch: () => syncFromServer() });
     aiChatCtl.init();
   } catch { aiChatCtl = null; }
 }

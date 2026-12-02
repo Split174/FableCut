@@ -512,7 +512,7 @@ const TOOLS = [
   },
   {
     name: "fablecut_ai_queue",
-    description: "The AI Chat side tab's request queue: what the user asked an agent to do. list (default) shows pending requests with their timeline context; claim {id, by?} takes one so no other agent does it twice (409 when already taken); answer {id, result?|error?} posts the reply the side tab shows (edit the timeline first with fablecut_patch_project, then answer with what changed). The open editor polls the same queue, so the user watches the request move from waiting to done.",
+    description: "The open project's AI Chat request queue: list only this project's pending requests with their timeline context; claim {id, by?} takes one so no other agent does it twice (409 when already taken); answer {id, result?|error?} posts the reply the side tab shows (edit the timeline first with fablecut_patch_project, then answer with what changed). Switch projects to access a different queue. The editor displays requests and answers for the open project only.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1848,8 +1848,8 @@ async function aiQueueTool(args) {
     if (r.status !== 200) throw new Error(r.body?.error || "queue unavailable");
     const items = r.body.items || [];
     const pend = items.filter((x) => x.status === "queued" || x.status === "claimed");
-    if (!pend.length) return "The AI chat queue is empty — nothing waiting for an agent.";
-    return [pend.length + " request(s) waiting:", ...pend.map((x) =>
+    if (!pend.length) return `The AI chat queue for project ${r.body.projectId} is empty — nothing waiting for an agent.`;
+    return [pend.length + ` request(s) waiting in project ${r.body.projectId}:`, ...pend.map((x) =>
       `- ${x.id} [${x.status}${x.claimedBy ? " by " + x.claimedBy : ""}]: ${x.message}` +
       (x.context ? `\n  context: ${x.context.project || ""} ${x.context.canvas || ""} @${x.context.playhead ?? ""}s · ${(x.context.clips || []).length} clip(s)\n  ` +
         (x.context.clips || []).slice(0, 30).join("\n  ") : ""))].join("\n");
@@ -1901,6 +1901,13 @@ async function trackTool(args) {
 
 /* ── Tool implementations ── */
 async function callTool(name, args, attempt = 0) {
+  // The embedded Pi session belongs to one project. Even if another process
+  // changes the active project, its subsequent MCP calls must not edit it.
+  const expectedProject = process.env.FABLECUT_EXPECTED_PROJECT;
+  if (expectedProject) {
+    const active = createProjects({ dataDir: DATA_DIR, projectFile: PROJECT_FILE, libraryDir: LIBRARY_DIR }).peekActive();
+    if (active !== expectedProject) throw new Error("Project changed — this chat cannot operate on another project. Reopen its project and retry.");
+  }
   switch (name) {
     case "fablecut_track":
       return trackTool(args);

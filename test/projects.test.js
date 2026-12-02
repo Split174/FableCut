@@ -148,9 +148,11 @@ test("REST: list, create and open; GET /api/project names the open project", asy
 
   let res = await fetch(base + "/api/project");
   assert.equal(res.headers.get("X-FableCut-Projects"), "1");
-  assert.equal(res.headers.get("X-FableCut-Project"), null, "no id before projects are used");
+  const firstId = res.headers.get("X-FableCut-Project");
+  assert.match(firstId, /^p_[a-z0-9]+$/, "the first open project gets a stable id");
 
   const list = await (await fetch(base + "/api/projects")).json();
+  assert.equal(list.active, firstId);
   assert.equal(list.projects.length, 1);
   assert.ok(list.templates.length >= 6);
   res = await fetch(base + "/api/project");

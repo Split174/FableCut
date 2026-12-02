@@ -5,10 +5,12 @@
    GET /api/ai-chat; agents claim and answer through the fablecut_ai_queue
    MCP tool (which calls the same functions over HTTP).
 
-     createAiQueue({file}) → {
+     createAiQueue({file, ttlMs?, maxItems?}) → {
        list(), push(message, context), claim(id, by), answer(id, result|{error}),
        cancel(id), prune()
      }
+   The legacy defaults retain 100 items for seven days; zero disables either
+   limit for persistent per-project conversations.
    Zero dependencies. */
 "use strict";
 const fs = require("fs");
@@ -35,7 +37,7 @@ function clean(x) {
   };
 }
 
-function createAiQueue({ file }) {
+function createAiQueue({ file, ttlMs = TTL_MS, maxItems = MAX_ITEMS }) {
   function read() {
     let list = [];
     try { list = JSON.parse(fs.readFileSync(file, "utf8")); } catch { return []; }
@@ -45,13 +47,13 @@ function createAiQueue({ file }) {
   function write(list) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const tmp = file + ".tmp-" + process.pid;
-    fs.writeFileSync(tmp, JSON.stringify(list.slice(-MAX_ITEMS), null, 1));
+    fs.writeFileSync(tmp, JSON.stringify(maxItems > 0 ? list.slice(-maxItems) : list, null, 1));
     fs.renameSync(tmp, file);
   }
   return {
     list() {
       const now = Date.now();
-      const list = read().filter((x) => now - x.created < TTL_MS);
+      const list = read().filter((x) => ttlMs <= 0 || now - x.created < ttlMs);
       return list;
     },
     push(message, context) {

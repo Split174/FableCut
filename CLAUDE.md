@@ -83,11 +83,9 @@ Every Claude Code session then has these tools:
 - `fablecut_workflows` — saved workflows: recipes of steps (and the tool calls that did
   them) the user wants repeated on other projects. Save one, list them, show one and follow
   it. See "Workflows" below.
-- `fablecut_ai_queue` — the **AI Chat** side tab’s request queue: what the user asked an
-  agent to do. `list` shows pending requests with their timeline context; `claim {id}`
-  takes one; `answer {id, result|error}` posts the reply the side tab shows. Edit the
-  timeline with `fablecut_patch_project` first, then answer with what changed. See
-  "AI chat" below.
+- `fablecut_ai_queue` — the open project's **AI Chat** queue: list requests, claim one,
+  edit via the existing tools, then answer. Each project has its own queue and Pi
+  session. See "AI chat" below.
 
 ### Token-efficient editing (important for agents)
 
@@ -213,8 +211,9 @@ Files: `index.html` + `style.css` + `app.js` (editor UI), `server.js` (API + hos
 `project.json` (the timeline — THE file to edit), `media/` (project footage),
 `library/` (default asset library, see below).
 Interface strings live in `i18n.js`
-(English + Russian so far); the AI chat queue in `analysis/ai-queue.json` (`ai-queue.js`,
-endpoints `GET/POST /api/ai-chat*`, SSE event `ai-chat`).
+(English + Russian so far); per-project AI chats and Pi sessions live in
+`<FABLECUT_DATA_DIR>/pi/chats/<project-id>/` (or `FABLECUT_PI_DIR` if set),
+with endpoints `GET/POST /api/ai-chat*` and SSE event `ai-chat`.
 
 ## How Claude Code edits a video
 
@@ -1902,9 +1901,9 @@ swaps it in:
 | `library/project-templates/<id>.json` | a saved project template `{name, created, project}` |
 
 `media/`, `exports/`, `analysis/` and `library/` are shared by every project,
-so a duplicate or a project made from a template copies no footage. The first
-time projects are used, the existing `./project.json` becomes the first
-project, unchanged. Ids look like `p_3f9a01c2de`.
+so a duplicate or a project made from a template copies no footage. The existing
+`./project.json` becomes the first project, unchanged; its id is assigned when
+`GET /api/project` first reads it. Ids look like `p_3f9a01c2de`.
 
 **Opening a project** saves the open one into its folder, then copies the
 chosen one to `./project.json` with a `revision` above both. A save based on
@@ -2548,22 +2547,36 @@ obvious cuts were missed, raise it if motion is being misread as cuts.
   (a ticket), `GET /api/export/job/ticket?id=`, `POST /api/export/job/claim?id=`
   (first tab wins, else 409), `POST /api/export/job/report?id=`
   `{progress} | {status:"done", src} | {status:"failed", error}` → `{cancel}`.
-- AI agent queue (see "AI chat"): `GET /api/ai-chat` → `{items, runner}` (runner
+- AI agent queue (see "AI chat"): `GET /api/ai-chat` → `{projectId, items, runner}` (runner
   reports `configured`, `model`, `running`, `progress`, `partial`, `engine`; `partial`
   is the current Pi text stream, empty when idle) ·
-  `POST /api/ai-chat {message, context?}` → `{item, items}` · `POST /api/ai-chat/claim {id, by?}`
-  → `{item, items}` (409 when already taken) · `POST /api/ai-chat/answer {id, result?|error?}`
-  → `{item, items}` · `POST /api/ai-chat/cancel {id}` → `{items}`. Every change is also
-  pushed as SSE event `ai-chat` (`{action, id}`). Queue file: `analysis/ai-queue.json`.
+  `POST /api/ai-chat {message, context?}` → `{projectId, item, items}` · `POST /api/ai-chat/claim {id, by?}`
+  → `{projectId, item, items}` (409 when already taken) · `POST /api/ai-chat/answer {id, result?|error?}`
+  → `{projectId, item, items}` · `POST /api/ai-chat/cancel {id}` → `{projectId, items}`. Every endpoint
+  operates on the open project's queue. Send `X-FableCut-Project` to bind a request to the
+  project shown in a tab; a stale id returns 409. Every change is also pushed as SSE event
+  `ai-chat` (`{action, id, projectId}`).
 
 ## AI chat
 
-The right panel has an **AI Chat** tab. Messages are queued in
-`analysis/ai-queue.json`; the built-in Pi worker (`pi-runner.js`, `pi-rpc.js`)
-processes them in order using a persistent Pi session and FableCut's MCP tools.
-The worker sends the selected clip IDs and playhead as context. Pi retains the
-conversation and tool results across turns and server restarts, subject to Pi's
-normal context compaction; this is one shared conversation, not one per project.
+The right panel has an **AI Chat** tab. Each project has its own queue and Pi
+conversation under `<FABLECUT_DATA_DIR>/pi/chats/<project-id>/` (or under
+`FABLECUT_PI_DIR/chats/` when configured). The built-in Pi worker (`pi-runner.js`,
+`pi-rpc.js`) processes the open project's requests in order using FableCut's MCP
+tools. The worker sends selected clip IDs and playhead as context. Pi retains that
+project's conversation and tool results across project switches and server restarts,
+subject to normal context compaction; messages never enter another project's Pi
+session. Project chats are retained until their project is deleted; a duplicate or
+import starts with a new chat. Project backups do not include chats.
+
+While the embedded Pi is working, switching to another project is refused with 409
+until the current turn finishes. Its MCP server is also bound to that project's id;
+if another process changes the active project, subsequent tool calls are refused.
+External agents must similarly check the open project before editing. A stale browser
+chat request is refused with 409 rather than being sent to the new project's chat.
+The old shared queue (`analysis/ai-queue.json`) and Pi sessions (`pi/sessions/`) are
+left untouched but not automatically assigned to any project: they may contain
+conversations from several projects. New project chats start empty.
 The UI displays the user and assistant as separate chat messages, streams Pi's
 partial answer, and keeps quick actions collapsed. It reports the current tool and
 listens for SSE `ai-chat`; after a tool call it also gets `change` immediately.

@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Project-specific AI chats:** each project has a separate durable chat and Pi session. A Pi turn prevents switching projects until it finishes; stale tabs and project-bound MCP sessions cannot accidentally target another project's chat. Legacy shared chat files are retained but are not automatically assigned to any project.
 - **AI chat and live sync:** user/assistant bubbles with streamed replies, an anchored composer and collapsed quick actions. The editor checks the project revision on reconnect and periodically, so a missed SSE event no longer leaves the timeline stale indefinitely; pending local saves are not overwritten by the probe.
 - **AI queue no longer stalls:** requests submitted while another request is running are processed in order when it finishes.
 - **LAN access.** The server allows requests addressed to its own LAN IPs, so an editor on one box (e.g. a mini-PC at `192.168.100.3` with `HOST=0.0.0.0`) opens from another box’s browser without extra config; foreign hosts stay 403, now with an error that names the offending Host/Origin and the fix.

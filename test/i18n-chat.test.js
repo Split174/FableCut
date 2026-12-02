@@ -49,6 +49,75 @@ test("chat renders separate escaped user and assistant bubbles", () => {
   I18n.setLang("en");
 });
 
+test("switching projects discards stale chat responses and keeps drafts separate", async () => {
+  const realFetch = global.fetch;
+  let active = "p_aaaa", requests = [];
+  const msgs = { innerHTML: "", scrollHeight: 100, scrollTop: 0, clientHeight: 100, querySelectorAll: () => [] };
+  const input = { value: "", addEventListener() {} };
+  const ctl = AiChat.create({ els: { aiMsgs: msgs, aiInput: input, aiSend: { addEventListener() {} } },
+    t: I18n.t, toast() {}, onQuick() {}, projectId: () => active });
+  global.fetch = (url, opts) => new Promise((resolve) => requests.push({ url, opts, resolve }));
+  const reply = (req, state) => req.resolve({ ok: true, json: async () => state });
+  try {
+    ctl.start();
+    assert.equal(requests[0].opts.headers["X-FableCut-Project"], "p_aaaa");
+    reply(requests[0], { projectId: "p_aaaa", items: [{ id: "a", message: "ONLY A", status: "done", result: "A" }] });
+    await new Promise((resolve) => setImmediate(resolve));
+    input.value = "draft A";
+    const stale = ctl.refresh();
+    active = "p_bbbb"; ctl.projectChanged();
+    assert.equal(input.value, "");
+    reply(requests[2], { projectId: "p_bbbb", items: [{ id: "b", message: "ONLY B", status: "done", result: "B" }] });
+    await new Promise((resolve) => setImmediate(resolve));
+    reply(requests[1], { projectId: "p_aaaa", items: [{ id: "a", message: "ONLY A", status: "done", result: "A" }] });
+    await stale;
+    assert.match(msgs.innerHTML, /ONLY B/);
+    assert.doesNotMatch(msgs.innerHTML, /ONLY A/);
+    active = "p_aaaa"; ctl.projectChanged();
+    assert.equal(input.value, "draft A");
+    reply(requests[3], { projectId: "p_aaaa", items: [] });
+  } finally { ctl.stop(); global.fetch = realFetch; }
+});
+
+test("a delayed send response cannot replace the new project's chat or draft", async () => {
+  const realFetch = global.fetch;
+  let active = "p_aaaa", requests = [], changed = 0;
+  const msgs = { innerHTML: "", scrollHeight: 100, scrollTop: 0, clientHeight: 100, querySelectorAll: () => [] };
+  const input = { value: "A request", listeners: {}, addEventListener(type, cb) { this.listeners[type] = cb; } };
+  const send = { listeners: {}, addEventListener(type, cb) { this.listeners[type] = cb; } };
+  const ctl = AiChat.create({ els: { aiMsgs: msgs, aiInput: input, aiSend: send }, t: I18n.t, toast() {}, onQuick() {},
+    projectId: () => active, onProjectMismatch: () => { changed++; } });
+  global.fetch = (url, opts) => new Promise((resolve) => requests.push({ url, opts, resolve }));
+  const reply = (req, state) => req.resolve({ ok: true, json: async () => state });
+  try {
+    ctl.init();
+    const pending = send.listeners.click();
+    assert.equal(requests[0].opts.headers["X-FableCut-Project"], "p_aaaa");
+    active = "p_bbbb"; ctl.projectChanged(); input.value = "B draft";
+    reply(requests[0], { projectId: "p_aaaa", items: [{ id: "a", message: "ONLY A", status: "done", result: "A" }] });
+    await pending;
+    assert.doesNotMatch(msgs.innerHTML, /ONLY A/);
+    assert.equal(input.value, "B draft");
+    assert.equal(changed, 0);
+  } finally { ctl.stop(); global.fetch = realFetch; }
+});
+
+test("a stale-project send is refused and preserves the message", async () => {
+  const realFetch = global.fetch;
+  let mismatch = 0, message = "";
+  const input = { value: "keep me", addEventListener() {} };
+  const send = { listeners: {}, addEventListener(type, cb) { this.listeners[type] = cb; } };
+  const ctl = AiChat.create({ els: { aiMsgs: { innerHTML: "", querySelectorAll: () => [] }, aiInput: input, aiSend: send },
+    t: I18n.t, toast: (s) => { message = s; }, onQuick() {}, projectId: () => "p_aaaa", onProjectMismatch: () => { mismatch++; } });
+  global.fetch = async () => ({ ok: false, status: 409, json: async () => ({ error: "Project changed" }) });
+  try {
+    ctl.init(); await send.listeners.click();
+    assert.equal(mismatch, 1);
+    assert.match(message, /project changed/i);
+    assert.equal(input.value, "keep me");
+  } finally { ctl.stop(); global.fetch = realFetch; }
+});
+
 test("ai-chat renders the queue and posts with context", async () => {
   let posted = null, toast = "";
   const calls = [];

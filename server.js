@@ -49,7 +49,7 @@ const MediaLib = require("./media-lib");
 const { createProxies } = require("./proxy");
 const { createMediaFiles, canonicalSrc } = require("./media-files");
 const { createTranscripts } = require("./transcripts");
-const { createAiQueue } = require("./ai-queue");
+const { createProjectChats } = require("./ai-projects");
 const { createPiRunner } = require("./pi-runner");
 const Delivery = require("./delivery");
 const { createProjects } = require("./projects");
@@ -145,14 +145,12 @@ function broadcast(event = "change", data = event) {
 const proxies = createProxies({ dir: PROXIES_DIR, resolveSrc, probe: probeFile, broadcast: (ev, data) => broadcast(ev, data) });
 /* Word transcripts, one per version of a file (fablecut_transcribe, the Transcript tab). */
 const transcripts = createTranscripts({ dir: path.join(ANALYSIS_DIR, "transcripts"), resolveSrc });
-/* The AI chat queue: the side tab's requests wait here for an agent (fablecut_ai_queue). */
-const aiQueue = createAiQueue({ file: path.join(ANALYSIS_DIR, "ai-queue.json") });
-// A crashed worker may already have edited the project; never replay its turn.
-aiQueue.failInterrupted("pi");
-aiQueue.failInterrupted("ai-runner"); // requests claimed by the pre-Pi worker
-/* Pi runs separately, keeps its session under the data directory and calls
-   the same MCP server as external agents. No project writes in this process. */
-const aiRunner = createPiRunner({ aiQueue, dataDir: DATA_DIR, appDir: APP_DIR, port: PORT, broadcast });
+/* Each project owns a queue and a Pi session. Legacy shared files remain on
+   disk but cannot safely be attributed to one project's conversation. */
+const aiChats = createProjectChats({ dir: process.env.FABLECUT_PI_DIR || path.join(DATA_DIR, "pi") });
+aiChats.failInterrupted();
+const aiRunner = createPiRunner({ queueForProject: aiChats.queue, activeProject: projects.peekActive,
+  dataDir: DATA_DIR, appDir: APP_DIR, port: PORT, broadcast });
 const mediaFiles = createMediaFiles({ mediaDir: MEDIA_DIR });
 /* A /media/… src → its absolute path (whether or not the file is there now). */
 function srcFile(src) {
@@ -768,8 +766,8 @@ const server = http.createServer(async (req, res) => {
     // strip UTF-8 BOM some editors/PowerShell prepend, which breaks JSON.parse
     try {
       const doc = JSON.parse(fs.readFileSync(PROJECT_FILE, "utf8").replace(new RegExp("^\\uFEFF"), ""));
-      // which project this is, once there are several: the editor resets undo when it changes
-      const id = projects.peekActive();
+      // Assign the first project a stable id before the editor can use its chat.
+      const id = projects.activeId();
       res.setHeader("X-FableCut-Projects", "1");
       if (id) res.setHeader("X-FableCut-Project", id);
       sendJSON(res, 200, doc);
@@ -794,12 +792,23 @@ const server = http.createServer(async (req, res) => {
     try { a = JSON.parse((await readBody(req)).toString("utf8") || "{}"); }
     catch { sendJSON(res, 400, { error: "body must be JSON {action, …}" }); return; }
     try {
+      const switching = (a.action === "open" && a.id !== projects.peekActive()) ||
+        (a.action === "new" && a.open !== false) ||
+        ((a.action === "duplicate" || a.action === "import") && a.open === true);
+      if (switching && aiRunner.status().running) {
+        sendJSON(res, 409, { code: "AI_BUSY", error: "The AI is still working on this project. Wait for the current response before switching projects." }); return;
+      }
       // a backup file (a project with its versions) imports through history.js
       const out = a.action === "import" && a.project?.fablecut === "backup" ? history.importBackup(a.project, a) : projects.act(a);
+      if (a.action === "delete" && out.deleted) {
+        aiRunner.forgetProject(out.id);
+        try { aiChats.remove(out.id); } catch (e) { console.error("AI chat cleanup:", e.message); }
+      }
       broadcast("projects", JSON.stringify({ action: a.action, id: out.id || a.id || null, active: projects.activeId() }));
       // opening, or renaming the open project, rewrites ./project.json: reload the tabs now, watcher or not
       if (out.from || ((a.action === "update" || a.action === "rename") && out.project?.active)) onFsChange();
       sendJSON(res, 200, out);
+      if (out.from) aiRunner.drain().catch((e) => console.error("AI queue:", e.message));
     } catch (e) { sendJSON(res, /^no (project|saved template)/.test(e.message) ? 404 : 400, { error: e.message }); }
     return;
   }
@@ -1119,28 +1128,38 @@ const server = http.createServer(async (req, res) => {
     }
     return;
   }
-  /* API: AI agent queue (the AI Chat side tab + fablecut_ai_queue).
-       GET  /api/ai-chat → {items:[…]} — the whole queue, newest last
-       POST /api/ai-chat {message, context?} → {items} — ask for an edit
-       POST /api/ai-chat/claim {id, by?} → {item, items} — an agent takes one
-       POST /api/ai-chat/answer {id, result?|error?} → {item, items} — it replies
-       POST /api/ai-chat/cancel {id} → {items} — drop a queued request
-     Every change is also pushed as SSE event "ai-chat". */
+  /* API: open project's AI chat (the side tab + fablecut_ai_queue).
+       GET  /api/ai-chat → {projectId, items:[…], runner}
+       POST /api/ai-chat {message, context?} → {projectId, item, items}
+       POST /api/ai-chat/claim {id, by?} → {projectId, item, items}
+       POST /api/ai-chat/answer {id, result?|error?} → {projectId, item, items}
+       POST /api/ai-chat/cancel {id} → {projectId, items}
+     X-FableCut-Project rejects stale tabs with 409. Every change is also
+     pushed as SSE event "ai-chat". */
+  /* AI chat is scoped to the open project's stable id. A stale browser tab
+     can send X-FableCut-Project; refuse it rather than queueing on another project. */
   if (p === "/api/ai-chat" && req.method === "GET") {
-    sendJSON(res, 200, { items: aiQueue.list(), runner: aiRunner.status() });
+    try {
+      const projectId = projects.activeId(), meant = req.headers["x-fablecut-project"];
+      if (meant && meant !== projectId) { sendJSON(res, 409, { error: "Project changed; reload the open project before using its chat", projectId }); return; }
+      sendJSON(res, 200, { projectId, items: aiChats.queue(projectId).list(), runner: aiRunner.status(projectId) });
+    } catch (e) { sendJSON(res, 500, { error: String(e.message || e) }); }
     return;
   }
   if ((p === "/api/ai-chat" || p === "/api/ai-chat/claim" ||
     p === "/api/ai-chat/answer" || p === "/api/ai-chat/cancel") && req.method === "POST") {
     try {
       const body = JSON.parse((await readBody(req)).toString("utf8") || "{}");
+      const projectId = projects.activeId(), meant = req.headers["x-fablecut-project"];
+      if (meant && meant !== projectId) { sendJSON(res, 409, { error: "Project changed; reload the open project before using its chat", projectId }); return; }
+      const queue = aiChats.queue(projectId);
       let out;
-      if (p === "/api/ai-chat") out = aiQueue.push(body.message, body.context);
-      else if (p === "/api/ai-chat/claim") out = aiQueue.claim(body.id, body.by);
-      else if (p === "/api/ai-chat/answer") out = aiQueue.answer(body.id, body);
-      else out = aiQueue.cancel(body.id);
-      broadcast("ai-chat", JSON.stringify({ action: p.split("/").pop() || "push", id: body.id || (out.item && out.item.id) || null }));
-      sendJSON(res, 200, { ...out, runner: aiRunner.status() });
+      if (p === "/api/ai-chat") out = queue.push(body.message, body.context);
+      else if (p === "/api/ai-chat/claim") out = queue.claim(body.id, body.by);
+      else if (p === "/api/ai-chat/answer") out = queue.answer(body.id, body);
+      else out = queue.cancel(body.id);
+      broadcast("ai-chat", JSON.stringify({ action: p.split("/").pop() || "push", projectId, id: body.id || (out.item && out.item.id) || null }));
+      sendJSON(res, 200, { ...out, projectId, runner: aiRunner.status(projectId) });
       // the built-in model executor picks the request up at once (no-op without a key)
       if (p === "/api/ai-chat") aiRunner.drain().catch((e) => console.error("AI queue:", e.message));
     } catch (e) {

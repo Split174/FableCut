@@ -40,20 +40,26 @@ function preparePiConfig({ dir, appDir, baseUrl, model }) {
   }
 }
 
-function createPiRunner({ aiQueue, dataDir, appDir, broadcast, port, rpcFactory = createPiRpc, env = process.env }) {
+function createPiRunner({ aiQueue, queueForProject, activeProject, dataDir, appDir, broadcast, port, rpcFactory = createPiRpc, env = process.env }) {
   const dir = env.FABLECUT_PI_DIR || path.join(dataDir, "pi");
   const provider = env.FABLECUT_PI_PROVIDER || "fablecut-openai";
   const model = env.FABLECUT_PI_MODEL || env.FABLECUT_AI_MODEL || DEFAULT_MODEL;
-  let rpc = null, draining = null, running = null, progress = null, partial = "", streamTimer = null;
+  let rpc = null, rpcProject = null, draining = null, running = null, runningProject = null, progress = null, partial = "", streamTimer = null;
+  const currentProject = () => activeProject ? activeProject() : "p_test0000";
+  const queueFor = (id) => queueForProject ? queueForProject(id) : aiQueue;
   const configured = () => !!(env.FABLECUT_PI_PROVIDER || (env.OPENAI_BASE_URL && env.OPENAI_API_KEY));
-  function notify(action, id) { broadcast("ai-chat", JSON.stringify({ action, id })); }
-  function getRpc() {
-    if (rpc) return rpc;
+  function notify(action, id) { broadcast("ai-chat", JSON.stringify({ action, id, projectId: runningProject })); }
+  function getRpc(projectId) {
+    if (!/^p_[a-z0-9]{4,24}$/.test(projectId)) throw new Error("invalid project id");
+    if (rpc && rpcProject === projectId) return rpc;
+    if (rpc) { rpc.close(); rpc = null; rpcProject = null; }
     preparePiConfig({ dir, appDir, baseUrl: env.OPENAI_BASE_URL, model });
-    const sessionDir = path.join(dir, "sessions"); fs.mkdirSync(sessionDir, { recursive: true, mode: 0o700 });
+    const sessionDir = path.join(dir, "chats", projectId, "sessions"); fs.mkdirSync(sessionDir, { recursive: true, mode: 0o700 });
     const childEnv = { ...env, PI_CODING_AGENT_DIR: dir, FABLECUT_DATA_DIR: dataDir, FABLECUT_PORT: String(port), PI_OFFLINE: "1" };
     // These are injected by an enclosing Pi session, not configuration for this child.
     for (const k of ["PI_SESSION_FILE", "PI_SESSION_ID", "PI_PROVIDER", "PI_MODEL", "PI_CODING_AGENT"]) delete childEnv[k];
+    if (activeProject) childEnv.FABLECUT_EXPECTED_PROJECT = projectId;
+    else delete childEnv.FABLECUT_EXPECTED_PROJECT;
     rpc = rpcFactory({ command: env.FABLECUT_PI_COMMAND || "pi", cwd: dataDir, env: childEnv,
       args: ["--continue", "--session-dir", sessionDir, "--no-builtin-tools", "--no-context-files", "--provider", provider,
         "--model", model, "--append-system-prompt", INSTRUCTIONS],
@@ -81,23 +87,26 @@ function createPiRunner({ aiQueue, dataDir, appDir, broadcast, port, rpcFactory 
         }
       },
     });
+    rpcProject = projectId;
     return rpc;
   }
-  async function runOnce(item) {
-    aiQueue.claim(item.id, "pi"); running = item.id; partial = ""; progress = "Pi обрабатывает запрос"; notify("claim", item.id);
+  async function runOnce(item, projectId) {
+    const queue = queueFor(projectId);
+    queue.claim(item.id, "pi"); running = item.id; runningProject = projectId; partial = ""; progress = "Pi обрабатывает запрос"; notify("claim", item.id);
     try {
       const c = item.context || {};
       const selection = Array.isArray(c.selectedClipIds) ? c.selectedClipIds.filter((x) => typeof x === "string").slice(0, 100) : [];
       const editorContext = JSON.stringify({ playhead: Number.isFinite(c.playhead) ? c.playhead : null, selectedClipIds: selection });
-      const answer = await getRpc().prompt(`${item.message}\n\n[Editor context: ${editorContext}]`);
-      aiQueue.answer(item.id, { result: answer || "Готово." });
+      if (currentProject() !== projectId) throw new Error("Project changed before the request started; open the original project and retry.");
+      const answer = await getRpc(projectId).prompt(`${item.message}\n\n[Editor context: ${editorContext}]`);
+      queue.answer(item.id, { result: answer || "Готово." });
     } catch (e) {
       let message = String(e.message || e);
       if (env.OPENAI_API_KEY) message = message.split(env.OPENAI_API_KEY).join("[redacted]");
-      aiQueue.answer(item.id, { error: message.slice(0, 1000) });
+      queue.answer(item.id, { error: message.slice(0, 1000) });
     } finally {
       if (streamTimer) { clearTimeout(streamTimer); streamTimer = null; }
-      running = null; progress = null; partial = ""; notify("answer", item.id);
+      progress = null; partial = ""; notify("answer", item.id); running = null; runningProject = null;
     }
   }
   function drain() {
@@ -105,15 +114,22 @@ function createPiRunner({ aiQueue, dataDir, appDir, broadcast, port, rpcFactory 
     if (draining) return draining;
     draining = (async () => {
       for (;;) {
-        const item = aiQueue.list().find((x) => x.status === "queued");
+        const id = currentProject();
+        if (!id) break; // no project has been registered yet
+        const item = queueFor(id).list().find((x) => x.status === "queued");
         if (!item) break;
-        await runOnce(item);
+        await runOnce(item, id);
       }
     })().finally(() => { draining = null; });
     return draining;
   }
-  function status() { return { configured: configured(), model, running, progress, partial, engine: "pi" }; }
-  function close() { if (streamTimer) clearTimeout(streamTimer); streamTimer = null; rpc?.close(); rpc = null; }
-  return { drain, status, close };
+  function status(projectId) {
+    const visible = !projectId || projectId === runningProject;
+    return { configured: configured(), model, running: visible ? running : null, progress: visible ? progress : null,
+      partial: visible ? partial : "", engine: "pi", projectId: visible ? runningProject : null };
+  }
+  function forgetProject(id) { if (!running && rpcProject === id) { rpc?.close(); rpc = null; rpcProject = null; } }
+  function close() { if (streamTimer) clearTimeout(streamTimer); streamTimer = null; rpc?.close(); rpc = null; rpcProject = null; }
+  return { drain, status, forgetProject, close };
 }
 module.exports = { createPiRunner, preparePiConfig, DEFAULT_MODEL };
